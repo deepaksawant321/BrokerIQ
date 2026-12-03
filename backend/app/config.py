@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     field_encryption_key_file: str = ""
     field_encryption_key_command: str = ""
     jwt_secret_file: str = ""
+    blind_index_key: str = ""  # HMAC key for searchable-but-encrypted staff emails; DIFFERENT from the Fernet key
+    blind_index_key_file: str = ""
+    blind_index_key_command: str = ""
     jwt_secret_command: str = ""
 
     # Outbound messages (advisor-approved only). Default mock = nothing is delivered, attempts are logged as simulated.

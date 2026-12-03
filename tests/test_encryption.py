@@ -1,4 +1,5 @@
 import importlib.util
+from pathlib import Path
 import pytest
 from cryptography.fernet import Fernet
 from sqlalchemy import text
@@ -136,3 +137,95 @@ def test_migration_script_finds_and_encrypts_legacy_plaintext():
     with SessionLocal() as db:
         assert db.get(m.Customer, 2).email == "legacy.plain@example.invalid"           # still readable after migration
     assert mod.run("rotate") == 0 and mod.run("verify") == 0
+
+
+# ---------------------------------------------------------------- staff identity: encrypted, searchable via blind index
+def test_staff_email_and_name_are_encrypted_at_rest_but_login_still_works(client, H):
+    from app.db import SessionLocal
+    from sqlalchemy import text
+    with SessionLocal() as db:
+        rows = db.execute(text("SELECT email, full_name, email_bidx FROM Users")).fetchall()
+    assert rows and all(r[0].startswith("enc:v1:") and r[1].startswith("enc:v1:") for r in rows)
+    assert all(len(r[2]) == 64 and "@" not in r[2] for r in rows)                      # index is a hash, not the address
+    r = client.post("/api/auth/login", json={"email": "  RM@BrokerIQ.Demo ", "password": "Test-Password-123!"})   # normalised
+    assert r.status_code == 200 and r.json()["user"]["email"] == "rm@brokeriq.demo"
+    client.cookies.clear()
+
+
+def test_blind_index_is_keyed_deterministic_and_normalised():
+    from app import crypto
+    a = crypto.blind_index("Person@Example.com")
+    assert a == crypto.blind_index(" person@example.com ") and a != crypto.blind_index("other@example.com")
+    assert a != __import__("hashlib").sha256(b"person@example.com").hexdigest()      # not an unkeyed hash (not dictionary-attackable offline)
+
+
+def test_duplicate_staff_email_is_refused_even_with_different_case(client, H):
+    body = {"email": "Dup.Check@brokeriq.demo", "full_name": "Dup Check", "password": "a-long-enough-password", "role": "Management Viewer"}
+    assert client.post("/api/users", json=body, headers=H["admin"]).status_code == 200
+    assert client.post("/api/users", json={**body, "email": "dup.check@BROKERIQ.demo"}, headers=H["admin"]).status_code == 409
+
+
+def test_blind_key_is_required_outside_dev_and_must_be_long(tmp_path):
+    from app import crypto
+    from app.config import get_settings
+    s = get_settings()
+    env, key = s.environment, s.blind_index_key
+    try:
+        s.environment, s.blind_index_key = "prod", ""
+        crypto.reset_keys()
+        with pytest.raises(RuntimeError, match="BLIND_INDEX_KEY"):
+            crypto.blind_index("x")
+        s.blind_index_key = "short"
+        crypto.reset_keys()
+        with pytest.raises(Exception, match="too short"):
+            crypto.blind_index("x")
+    finally:
+        s.environment, s.blind_index_key = env, key
+        crypto.reset_keys()
+
+
+def test_reindex_repairs_a_wrong_blind_index_and_verify_reports_it(client, capsys):
+    import sys
+    from pathlib import Path
+    from sqlalchemy import text
+    from app.db import SessionLocal
+    sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "scripts")]
+    import encrypt_data
+    with SessionLocal() as db:
+        uid = db.execute(text("SELECT id FROM Users ORDER BY id")).scalar()
+        db.execute(text("UPDATE Users SET email_bidx = :b WHERE id = :i"), {"b": "0" * 64, "i": uid})
+        db.commit()
+    assert encrypt_data.run("verify") == 1                                         # reports the broken index
+    assert "wrong or missing: 1" in capsys.readouterr().out
+    assert encrypt_data.run("reindex") == 0 and encrypt_data.run("verify") == 0
+
+
+def test_migration_0002_converts_existing_plaintext_staff_and_enforces_uniqueness(tmp_path):
+    import uuid
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.exc import IntegrityError
+    from app import crypto
+    root = Path(__file__).resolve().parents[1]
+    from sqlalchemy import event
+    eng = create_engine(f"sqlite:///{(tmp_path / 'u.db').as_posix()}")
+    event.listen(eng, "connect", lambda conn, _: conn.execute("PRAGMA foreign_keys=ON"))   # like the app: FKs enforced
+    cfg = Config(str(root / "alembic.ini"))
+    cfg.set_main_option("script_location", str(root / "backend" / "migrations"))
+    cfg.attributes["engine"] = eng
+    command.upgrade(cfg, "0001")                                                   # the old schema: plaintext, UNIQUE(email)
+    with eng.begin() as c:
+        c.execute(text("INSERT INTO Roles (id, name, description) VALUES (1, 'Viewer', '')"))
+        c.execute(text("INSERT INTO Users (id, email, full_name, password_hash, role_id, is_active, failed_logins, created_at) "
+                       "VALUES (1, 'legacy@x.invalid', 'Legacy Person', 'h', 1, 1, 0, '2026-01-01')"))
+        c.execute(text("INSERT INTO AuditLogs (user_id, action, entity, detail, at) VALUES (1, 'login', 'User', '{}', '2026-01-01')"))  # a row that REFERENCES the user
+    command.upgrade(cfg, "head")
+    with eng.connect() as c:
+        email, bidx = c.execute(text("SELECT email, email_bidx FROM Users WHERE id=1")).one()
+    assert email == "legacy@x.invalid" and bidx == crypto.blind_index("legacy@x.invalid")   # app still reads it; index backfilled
+    with pytest.raises(IntegrityError), eng.begin() as c:                          # uniqueness now lives on the index
+        c.execute(text("INSERT INTO Users (id, email, full_name, password_hash, role_id, is_active, failed_logins, created_at, email_bidx) "
+                       "VALUES (2, 'LEGACY@x.invalid', 'Dup', 'h', 1, 1, 0, '2026-01-01', :b)"), {"b": bidx})
+    with pytest.raises(RuntimeError, match="Refusing to downgrade"):
+        command.downgrade(cfg, "0001")

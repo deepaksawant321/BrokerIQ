@@ -94,7 +94,7 @@ def main():
     cred = __import__("pathlib").Path(os.environ.get("DEMO_CRED_FILE") or ROOT / ".demo_credentials.txt")
     cred.write_text("BrokerIQ demo logins (synthetic environment)\npassword for all: " + pw + "\n"
                     + "\n".join(f"{e}  ({r})" for e, _, r, _ in demo) + "\n")
-    comp_user = db.query(m.User).filter_by(email="compliance@brokeriq.demo").one()
+    comp_user = m.User.by_email(db, "compliance@brokeriq.demo")
 
     # customers
     c = d["customers"]

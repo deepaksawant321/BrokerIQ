@@ -156,8 +156,9 @@ Indexes/constraints: index `ix_rm_customer_current` (customer_id, is_current)
 | Column | Type | Null | Key / constraint |
 |---|---|---|---|
 | id | INTEGER | no | PK |
-| email | VARCHAR(255) | no | UNIQUE |
-| full_name | VARCHAR(150) | no |  |
+| email | TEXT | no |  |
+| email_bidx | VARCHAR(64) | no | UNIQUE |
+| full_name | TEXT | no |  |
 | password_hash | VARCHAR(255) | no |  |
 | role_id | INTEGER | no | FK → Roles.id |
 | advisor_id | INTEGER | yes | FK → Advisors.id |
@@ -328,7 +329,7 @@ Indexes/constraints: index `ix_jobs_pick` (status, run_after)
 | revoked_at | DATETIME | yes |  |
 | replaced_by | INTEGER | yes |  |
 
-Indexes/constraints: index `ix_RefreshTokens_user_id` (user_id); index `ix_RefreshTokens_family` (family)
+Indexes/constraints: index `ix_RefreshTokens_family` (family); index `ix_RefreshTokens_user_id` (user_id)
 
 ## Transactions
 
@@ -361,7 +362,7 @@ Indexes/constraints: index `ix_txn_customer_date` (customer_id, traded_on); chec
 | retention_until | DATE | yes |  |
 | deleted_at | DATETIME | yes |  |
 
-Indexes/constraints: index `ix_Calls_advisor_id` (advisor_id); index `ix_Calls_customer_id` (customer_id)
+Indexes/constraints: index `ix_Calls_customer_id` (customer_id); index `ix_Calls_advisor_id` (advisor_id)
 
 ## CampaignTargets
 
@@ -390,7 +391,7 @@ Indexes/constraints: index `ix_Calls_advisor_id` (advisor_id); index `ix_Calls_c
 | sent_by | INTEGER | yes | FK → Users.id |
 | created_at | DATETIME | no |  |
 
-Indexes/constraints: index `ix_OutboundMessages_customer_id` (customer_id); index `ix_OutboundMessages_recommendation_id` (recommendation_id)
+Indexes/constraints: index `ix_OutboundMessages_recommendation_id` (recommendation_id); index `ix_OutboundMessages_customer_id` (customer_id)
 
 ## CallAnalysis
 
@@ -448,7 +449,7 @@ Indexes/constraints: index `ix_OutboundMessages_customer_id` (customer_id); inde
 | reviewed_at | DATETIME | yes |  |
 | reviewer_notes | TEXT | yes |  |
 
-Indexes/constraints: index `ix_ComplianceAlerts_call_id` (call_id); index `ix_alert_review` (review_status, severity)
+Indexes/constraints: index `ix_alert_review` (review_status, severity); index `ix_ComplianceAlerts_call_id` (call_id)
 
 ## CustomerInteractions
 

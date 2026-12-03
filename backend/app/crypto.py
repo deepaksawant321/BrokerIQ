@@ -14,6 +14,8 @@
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
@@ -49,6 +51,40 @@ def _load_keys() -> list[bytes]:
     return [path.read_bytes().strip()]
 
 
+_blind_key: bytes | None = None
+
+
+def _load_blind_key() -> bytes:
+    s = get_settings()
+    raw, _ = secret_source.resolve("BLIND_INDEX_KEY", s.blind_index_key, s.blind_index_key_file, s.blind_index_key_command)
+    if raw:
+        if len(raw) < 32:
+            raise secret_source.SecretError("BLIND_INDEX_KEY is too short (use 32+ random characters)")
+        return raw.encode()
+    if s.environment != "dev":
+        raise RuntimeError("BLIND_INDEX_KEY must be set when ENVIRONMENT != dev")
+    path = Path(os.environ.get("DEV_BLIND_KEY_FILE") or ROOT / ".dev_blind_key")
+    if not path.exists():
+        path.write_text(_random_key(), encoding="utf-8")
+    return path.read_text(encoding="utf-8").strip().encode()
+
+
+def _random_key() -> str:
+    import secrets
+    return secrets.token_urlsafe(48)
+
+
+def blind_index(value: str) -> str:
+    """Deterministic keyed hash (HMAC-SHA256) of a normalised value, for equality lookup of an encrypted column
+    (e.g. login by email). Reveals only 'these two rows share a value' to someone holding the DB but not the key.
+    Separate key from the Fernet key so rotating one never breaks the other; rotating THIS key means re-running
+    `scripts/encrypt_data.py reindex`. Not usable for prefix/partial search."""
+    global _blind_key
+    if _blind_key is None:
+        _blind_key = _load_blind_key()
+    return hmac.new(_blind_key, value.strip().lower().encode(), hashlib.sha256).hexdigest()
+
+
 def _f() -> MultiFernet:
     global _fernet
     if _fernet is None:
@@ -58,8 +94,9 @@ def _f() -> MultiFernet:
 
 def reset_keys() -> None:
     """Re-read keys (used by rotation tooling and tests)."""
-    global _fernet
+    global _fernet, _blind_key
     _fernet = None
+    _blind_key = None
 
 
 # ---------------------------------------------------------------------------- fields

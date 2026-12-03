@@ -7,7 +7,7 @@ _tmp = tempfile.mkdtemp(prefix="brokeriq_test_")
 # schema was created from database/migrations; otherwise an isolated temp SQLite DB is used.
 _ext = os.environ.get("TEST_DATABASE_URL")
 os.environ.update(DATABASE_URL=_ext or f"sqlite:///{Path(_tmp, 'test.db').as_posix()}", DEMO_PASSWORD="Test-Password-123!",
-                  DEMO_CRED_FILE=str(Path(_tmp, "cred.txt")), DEV_FIELD_KEY_FILE=str(Path(_tmp, "field.key")), FIELD_ENCRYPTION_KEY="", LLM_PROVIDER="mock", STT_PROVIDER="mock",
+                  DEMO_CRED_FILE=str(Path(_tmp, "cred.txt")), DEV_FIELD_KEY_FILE=str(Path(_tmp, "field.key")), DEV_BLIND_KEY_FILE=str(Path(_tmp, "blind.key")), FIELD_ENCRYPTION_KEY="", LLM_PROVIDER="mock", STT_PROVIDER="mock",
                   GEMINI_API_KEY="", OPENAI_API_KEY="", RECORDINGS_DIR=str(Path(_tmp, "rec")))
 sys.path[:0] = [str(ROOT / "backend")]
 

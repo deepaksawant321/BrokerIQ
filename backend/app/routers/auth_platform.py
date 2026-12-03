@@ -57,7 +57,7 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
         if recent >= st.login_ip_limit:
             raise HTTPException(429, "Too many failed sign-ins from this address; try again later",
                                 headers={"Retry-After": str(st.login_ip_window_minutes * 60)})
-    u = db.query(m.User).filter_by(email=body.email.lower().strip()).first()
+    u = m.User.by_email(db, body.email)
     if u and u.locked_until and u.locked_until > datetime.utcnow():
         raise HTTPException(423, "Account temporarily locked after repeated failures")
     if not u or not u.is_active or not verify_password(body.password, u.password_hash):
@@ -152,6 +152,8 @@ def create_user(body: UserIn, request: Request, user=Depends(require("users.mana
         raise HTTPException(422, "Unknown role")
     if len(body.password) < 12:
         raise HTTPException(422, "Password must be at least 12 characters")
+    if m.User.by_email(db, body.email):
+        raise HTTPException(409, "A user with this email already exists")
     role = db.query(m.Role).filter_by(name=body.role).one()
     u = m.User(email=body.email.lower().strip(), full_name=body.full_name, password_hash=hash_password(body.password),
                role_id=role.id, advisor_id=body.advisor_id)

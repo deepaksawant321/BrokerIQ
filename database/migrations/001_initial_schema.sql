@@ -162,8 +162,9 @@ CREATE INDEX ix_rm_customer_current ON [RelationshipManagers] (customer_id, is_c
 
 CREATE TABLE [Users] (
 	id INTEGER NOT NULL IDENTITY, 
-	email VARCHAR(255) NOT NULL, 
-	full_name VARCHAR(150) NOT NULL, 
+	email VARCHAR(max) NOT NULL, 
+	email_bidx VARCHAR(64) NOT NULL, 
+	full_name VARCHAR(max) NOT NULL, 
 	password_hash VARCHAR(255) NOT NULL, 
 	role_id INTEGER NOT NULL, 
 	advisor_id INTEGER NULL, 
@@ -172,7 +173,7 @@ CREATE TABLE [Users] (
 	locked_until DATETIME NULL, 
 	created_at DATETIME NOT NULL, 
 	PRIMARY KEY (id), 
-	UNIQUE (email), 
+	UNIQUE (email_bidx), 
 	FOREIGN KEY(role_id) REFERENCES [Roles] (id), 
 	FOREIGN KEY(advisor_id) REFERENCES [Advisors] (id)
 );

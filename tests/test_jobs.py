@@ -61,7 +61,7 @@ def test_job_visibility_follows_call_visibility(client, H, db_session, monkeypat
     from app import models as m
     monkeypatch.setattr(calls.S, "call_processing", "async")
     jid = _upload(client, H, "admin").json()["job_id"]       # advisor 4's call
-    rm = db_session.query(m.User).filter_by(email="rm@brokeriq.demo").one()
+    rm = m.User.by_email(db_session, "rm@brokeriq.demo")
     assert client.get(f"/api/jobs/{jid}", headers=H["rm"]).status_code == (200 if rm.advisor_id == 4 else 404)
     assert client.get(f"/api/jobs/{jid}", headers=H["viewer"]).status_code == 403          # viewers cannot see call data
     assert client.get("/api/jobs/99999999", headers=H["admin"]).status_code == 404

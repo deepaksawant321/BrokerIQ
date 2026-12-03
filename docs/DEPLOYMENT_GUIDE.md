@@ -9,7 +9,7 @@ cd ..\frontend ; npm install ; npm run dev                     # UI on http://lo
 ```
 Note: in dev the JWT secret is random per process, so restarting the API signs everyone out.
 ## SQL Server (validated on SQL Server 2025 Express / LocalDB)
-One command re-runs the whole validation (creates a throwaway DB, applies scripts, runs 86 tests, checks views):
+One command re-runs the whole validation (creates a throwaway DB, applies scripts, runs 92 tests, checks views):
 ```powershell
 powershell -File scripts/validate_mssql.ps1
 ```
@@ -34,6 +34,7 @@ The UI signs in with httpOnly cookies, so page scripts cannot read the token: `b
 ## Encryption at rest
 * Set `FIELD_ENCRYPTION_KEY` (Fernet; comma-separated for rotation). Non-dev environments refuse to start without it. In dev a key file `.dev_field_key` (git-ignored) is created automatically.
 * Existing plaintext data: `python scripts/encrypt_data.py verify` (report) → `migrate` (encrypt rows + recordings in place) → `verify` (must say OK). Back up first.
+* Staff emails are searched through an HMAC blind index, which needs its own key: set `BLIND_INDEX_KEY` (32+ random characters; `_FILE`/`_COMMAND` variants exist; required outside dev; dev auto-creates git-ignored `.dev_blind_key`). Keep it separate from the Fernet key: rotating the Fernet key never touches it; if you ever change the blind key, run `python scripts/encrypt_data.py reindex` (verify reports wrong indexes). Losing it locks every staff user out until reindexed with the old key restored. Upgrading an existing database: back up, `alembic upgrade head` (migration 0002 backfills the index and widens the columns), then `encrypt_data.py migrate` and `verify`.
 * Rotate: put the new key first (`new,old`), run `rotate`, run `verify`, remove the old key.
 * Secrets manager: instead of putting the key in `.env`, set `FIELD_ENCRYPTION_KEY_FILE` (a mounted secret: Docker/Kubernetes secrets, Key Vault CSI driver) or `FIELD_ENCRYPTION_KEY_COMMAND` (a command that prints the key, e.g. `az keyvault secret show ... -o tsv`, `aws secretsmanager get-secret-value ...`, `vault kv get -field=key ...`); the same `_FILE`/`_COMMAND` pair exists for `JWT_SECRET`. Set only one source per secret (ambiguity refuses to start), a malformed or unreadable key refuses to start, and the key value is never logged. The command runs without a shell with a 15 s timeout and comes only from server configuration. This is a secrets-manager seam, not KMS envelope encryption: the key still lives in process memory. Not tested against a real vault.
 * Store the key in a secrets manager, never in the database or its backups. **Losing the key makes the data unrecoverable.**

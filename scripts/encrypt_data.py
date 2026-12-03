@@ -3,6 +3,9 @@
   python scripts/encrypt_data.py verify    # report plaintext fields/recordings; exit 1 if any remain
   python scripts/encrypt_data.py migrate   # encrypt legacy plaintext rows and recordings in place
   python scripts/encrypt_data.py rotate    # re-encrypt everything under the PRIMARY (first) key
+  python scripts/encrypt_data.py reindex   # rebuild Users.email_bidx (needed after changing BLIND_INDEX_KEY)
+
+`migrate`, `rotate` and `reindex` all rebuild the staff-email blind index; `verify` reports rows whose index is wrong.
 
 Rotation procedure: put the NEW key first in FIELD_ENCRYPTION_KEY ("new,old"), run `rotate`, run `verify`,
 then remove the old key. Run against a backup-protected database; every UPDATE is committed per table.
@@ -34,11 +37,30 @@ def recordings(conn):
     return [(r[0], r[1]) for r in conn.execute(text("SELECT id, audio_path FROM Calls WHERE audio_path IS NOT NULL"))]
 
 
+def _plain_email(v: str) -> str:
+    return crypto.decrypt_str(v, "user.email") if crypto.is_encrypted(v) else v
+
+
+def reindex_users(conn, mode: str) -> int:
+    """Staff emails are searchable only through a keyed blind index. Returns the number of wrong/missing indexes."""
+    wrong = 0
+    for i, email, bidx in conn.execute(text("SELECT id, email, email_bidx FROM Users")).fetchall():
+        want = crypto.blind_index(_plain_email(email))
+        if bidx != want:
+            wrong += 1
+            if mode != "verify":
+                conn.execute(text("UPDATE Users SET email_bidx = :b WHERE id = :i"), {"b": want, "i": i})
+    print(f"Users.email_bidx   {'wrong or missing' if mode == 'verify' else 'rebuilt'}: {wrong}")
+    return wrong if mode == "verify" else 0
+
+
 def run(mode: str) -> int:
     q = engine.dialect.identifier_preparer.quote
     plaintext = 0
     with engine.begin() as conn:
         for t, c in encrypted_columns():
+            if mode == "reindex":
+                break  # only the blind index is rebuilt; ciphertext is left untouched
             tbl, col, ctx = q(t.name), q(c.name), c.type.ctx
             rows = conn.execute(text(f"SELECT id, {col} FROM {tbl} WHERE {col} IS NOT NULL")).fetchall()
             legacy = [(i, v) for i, v in rows if not crypto.is_encrypted(v)]
@@ -56,6 +78,8 @@ def run(mode: str) -> int:
                     new = crypto.encrypt_str(v, ctx)
                 conn.execute(text(f"UPDATE {tbl} SET {col} = :v WHERE id = :i"), {"v": new, "i": i})
             print(f"{t.name}.{c.name:<16} {mode}d {len(todo)} of {len(rows)} rows")
+
+        plaintext += reindex_users(conn, mode)
 
         files = recordings(conn)
         missing = bad = 0
@@ -83,6 +107,6 @@ def run(mode: str) -> int:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in ("verify", "migrate", "rotate"):
+    if len(sys.argv) != 2 or sys.argv[1] not in ("verify", "migrate", "rotate", "reindex"):
         sys.exit(__doc__)
     sys.exit(run(sys.argv[1]))

@@ -9,3 +9,4 @@ node_modules/
 .pipinstall.log
 .dev_field_key
 .demo_credentials_mssql.txt
+.dev_blind_key

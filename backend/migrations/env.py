@@ -32,9 +32,21 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     with _engine.connect() as conn:
+        sqlite = conn.dialect.name == "sqlite"
+        if sqlite:
+            # Batch mode rebuilds tables (copy -> DROP -> rename). With FK enforcement on, DROP TABLE of a table that other
+            # rows reference fails. SQLite ignores this PRAGMA inside a transaction, so it must come first.
+            conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            conn.commit()  # end SQLAlchemy's autobegun transaction so Alembic owns (and commits) the migration transaction
         context.configure(connection=conn, **_opts())
         with context.begin_transaction():
             context.run_migrations()
+        if sqlite:
+            bad = conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
+            conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+            conn.commit()
+            if bad:
+                raise RuntimeError(f"migration left {len(bad)} foreign-key violation(s)")
 
 
 if context.is_offline_mode():

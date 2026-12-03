@@ -5,9 +5,9 @@ from sqlalchemy import (
     JSON, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, Numeric,
     String, Text, UniqueConstraint,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
-from .crypto import EncryptedJSON, EncryptedText
+from .crypto import EncryptedJSON, EncryptedText, blind_index
 from .db import Base
 
 
@@ -26,8 +26,11 @@ class Role(Base):
 class User(Base):
     __tablename__ = "Users"
     id: Mapped[int] = mapped_column(primary_key=True)
-    email: Mapped[str] = mapped_column(String(255), unique=True)
-    full_name: Mapped[str] = mapped_column(String(150))
+    # Staff identity is encrypted like customer PII. Login needs lookup by email, which random-IV ciphertext cannot do,
+    # so a keyed blind index (HMAC) of the normalised email is stored alongside and is what uniqueness/lookup use.
+    email: Mapped[str] = mapped_column(EncryptedText("user.email"))
+    email_bidx: Mapped[str] = mapped_column(String(64), unique=True)
+    full_name: Mapped[str] = mapped_column(EncryptedText("user.full_name"))
     password_hash: Mapped[str] = mapped_column(String(255))
     role_id: Mapped[int] = mapped_column(ForeignKey("Roles.id"))
     advisor_id: Mapped[int | None] = mapped_column(ForeignKey("Advisors.id"), nullable=True)
@@ -36,6 +39,16 @@ class User(Base):
     locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     role: Mapped[Role] = relationship()
+
+    @validates("email")
+    def _index_email(self, _key, value):
+        self.email_bidx = blind_index(value)  # always in step with the email, however the row is created
+        return value
+
+    @classmethod
+    def by_email(cls, db, email: str):
+        """The ONLY correct way to find a user by email (the email column itself is encrypted)."""
+        return db.query(cls).filter(cls.email_bidx == blind_index(email)).first()
 
 
 class Advisor(Base):
