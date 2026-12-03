@@ -9,7 +9,7 @@ cd ..\frontend ; npm install ; npm run dev                     # UI on http://lo
 ```
 Note: in dev the JWT secret is random per process, so restarting the API signs everyone out.
 ## SQL Server (validated on SQL Server 2025 Express / LocalDB)
-One command re-runs the whole validation (creates a throwaway DB, applies scripts, runs 101 tests, checks views):
+One command re-runs the whole validation (creates a throwaway DB, applies scripts, runs 110 tests, checks views):
 ```powershell
 powershell -File scripts/validate_mssql.ps1
 ```
@@ -49,6 +49,13 @@ python scripts/instances.py list | verify [slug] | upgrade [slug] | run <slug>
 ```
 Provisioning writes `instances/<slug>/` (git-ignored): `.env` with freshly generated secrets, `instance.json` (non-secret metadata), `credentials.txt` (first admin password), `docker-compose.yml` (own project/ports/volumes, untested). It then applies Alembic, stamps the database with the instance id plus a key check value, and creates roles, the first Super Admin and the default call-compliance rules **unapproved** (the firm's Compliance Officer approves them). No demo data is loaded. Mock providers are the defaults.
 **Guard against wiring mistakes:** when `INSTANCE_ID` is set the API and `scripts/worker.py` refuse to start if the database is stamped for another instance, is unstamped, or the configured field key cannot decrypt the stamp (e.g. instance A's key on B's database). Fleet commands run each instance in a child process with only its own `.env`.
+### Control plane (operator console)
+```powershell
+python scripts/control_plane.py init      # once: creates the operator login, password shown ONCE
+python scripts/control_plane.py run       # http://127.0.0.1:8900
+```
+A separate service (not part of any customer instance) with its own operator login. It lists every instance with a read-only health probe (running / not running / **identity mismatch** if a port answers for the wrong instance), and can verify, provision, upgrade and decommission. Upgrade needs a "backup exists" confirmation; decommission needs the typed slug, refuses while the instance still answers, and *moves* the folder to `instances/_archived/` (database, recordings and keys are **not** deleted: that is your retention decision). Every action is appended to `instances/_control/audit.jsonl`.
+Security: PBKDF2 login, httpOnly SameSite=Strict session (30 min), custom-header requirement on writes, 5-failure/10-minute login throttle, strict CSP, and no endpoint returns `.env` contents or database URLs (the new instance's first admin password is shown once at provisioning). It binds to 127.0.0.1; to reach it remotely put it behind your TLS reverse proxy plus VPN/IP allow-list and set `CP_SECURE_COOKIES=1`. It is a single-process, single-operator tool: no roles, SSO/MFA or multi-user audit identities yet, and it starts/stops no customer processes (use your service manager or compose for that). Not tested behind a proxy.
 Operator responsibilities that the scripts do not cover: creating the empty database on your SQL Server/Azure SQL (and one database per firm), DNS/TLS and the reverse proxy per firm (UI and API on one site, `ENVIRONMENT=prod`), per-instance backups together with that instance's `.env` (losing `FIELD_ENCRYPTION_KEY` loses the data), moving each `.env` secret into a vault, rotating the one-time admin password, offboarding (export, then delete database, recordings and `instances/<slug>/`), billing and a control-plane UI. `upgrade` is a plain `alembic upgrade head` per instance: back up first and upgrade one canary instance before the rest. Not yet verified: Docker/compose, a real multi-instance deployment behind a proxy.
 ## Production checklist
 TLS termination · secrets in a vault (incl. `FIELD_ENCRYPTION_KEY`) · set `ENVIRONMENT=prod` so cookies are `Secure` · serve UI and API from the same site (e.g. one domain behind a reverse proxy) and run uvicorn with `--proxy-headers` so the per-IP login throttle sees real client IPs · TDE on SQL Server · backups · log shipping · retention job · (`create_all` is already dev-only; apply `alembic upgrade head` as a deploy step) · restrict CORS to the real origin.

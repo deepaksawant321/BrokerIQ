@@ -15,8 +15,8 @@ Automated: pytest (API integration via FastAPI TestClient on an isolated SQLite 
 | `tests/test_secret_source.py` (file/value/command sources, failures fail closed and never leak output, ambiguity refused, malformed Fernet key refused without echo, key rotation via a secret file, JWT secret sources and the production minimum) | 7 passed |
 | `tests/test_cookie_auth.py` (httpOnly/SameSite/path attributes, CSRF on cookie writes but not on Bearer clients, bad header never rescued by a cookie, refresh rotation + replay revokes the family, expiry and logout revoke server-side, only hashes stored, per-IP throttle) | 7 passed |
 | `tests/test_migrations.py` (upgrade head yields exactly the models' schema, single head, stamp path for create_all databases, baseline refuses to downgrade, non-dev refuses to start without migration history) | 5 passed |
-| **Total** | **101 passed, 0 failed** (~20 s) |
-| **Same 101 tests on SQL Server 2025 (LocalDB)** via `scripts/validate_mssql.ps1` | **101 passed** (after fixing 3 SQL Server-only defects, see tracker) |
+| **Total** | **110 passed, 0 failed** (~20 s) |
+| **Same tests on SQL Server 2025 (LocalDB)** via `scripts/validate_mssql.ps1` | **101 passed** (before the control plane; its 9 tests run on SQLite instance DBs) (after fixing 3 SQL Server-only defects, see tracker) |
 | Reporting views vs source tables (SQL Server) | ✅ row counts and sums reconcile; no PII columns |
 | Frontend `npm run build` | ✅ compiled, TypeScript clean, 21 routes |
 | Manual browser | ✅ login → dashboard (real data + badges); ✅ Customer 360 (PII masked for Business Head); ✅ alerts page (all required fields) |
