@@ -1,7 +1,7 @@
 # Implementation Tracker
 
 _Last updated: 2026-12-03. Status key: ✅ done & tested · 🟡 built, partially verified · ⬜ pending._
-Test evidence: `pytest tests` → **57 passed** (also 57/57 on SQL Server via `scripts/validate_mssql.ps1`) (backend, ML, rules, RBAC, governance, cross-module events). Frontend: `npm run build` passes (TypeScript clean, 21 routes). Manually exercised in browser: login, executive dashboard, Customer 360 (masked PII), compliance alerts.
+Test evidence: `pytest tests` → **59 passed** (also 59/59 on SQL Server via `scripts/validate_mssql.ps1`) (backend, ML, rules, RBAC, governance, cross-module events). Frontend: `npm run build` passes (TypeScript clean, 21 routes). Manually exercised in browser: login, executive dashboard, Customer 360 (masked PII), compliance alerts.
 
 ## Phase status
 | Phase | Scope | Status | Evidence / notes |
@@ -22,7 +22,7 @@ Test evidence: `pytest tests` → **57 passed** (also 57/57 on SQL Server via `s
 |---|---|---|
 | ~~SEC-1~~ | ✅ **Done 2026-12-03:** Fernet field encryption (customer name/email/phone, transcripts, call summaries, alert excerpts + reviewer notes, interaction summaries, advisor drafts) and encrypted recordings (`BIQ1` files); key rotation; migrate/verify/rotate CLI; 10 tests incl. raw-DB inspection, tamper and context-swap detection. Verified on SQLite and SQL Server. **Remaining:** staff (`Users`) email/name are plaintext (login needs a searchable email → needs an HMAC blind index); `city`/`age_band` are quasi-identifiers left clear; no KMS/HSM integration (key from env/file); no automatic retention purge job | Closes the encryption requirement for customer data |
 | SEC-2 | Move JWT to httpOnly cookie via BFF; add refresh tokens; rate-limit login per IP | Token currently in `sessionStorage` (demo-grade) |
-| AIG-1 | Labelled evaluation set for the call-compliance rules/LLM (precision/recall) | No accuracy claim can be made for Module B today — none is made |
+| AIG-1 | 🟡 **Harness done 2026-12-03** (`scripts/evaluate_calls.py`: per-category precision/recall, missed/false-alarm lists, reliability gating; rules layer only). **Still pending: the labelled set itself** - >=100 calls (ideally 300) labelled by independent Compliance reviewers - and an LLM-layer evaluation with a live key. Bundled samples are builder-written smoke tests | No accuracy claim can be made for Module B today — none is made |
 | ~~AIG-2~~ | ✅ **Done 2026-12-03:** PSI on 14 features + score distribution against training deciles stored with the model, realised-AUC check once outcomes mature, `DriftReports` table, API + Models page card, `scripts/drift_check.py` (exit code for schedulers, opt-in retrain). **Remaining:** no in-app scheduler (use cron/Task Scheduler until INF-2); realised AUC is not measurable on the demo data yet (needs >= 50 matured predictions from an earlier run) | Closes the drift gap; thresholds are conventions to tune on real data |
 | ~~INF-1~~ | ✅ **Done 2026-12-03:** schema + views run on SQL Server 2025 Express (LocalDB); 41/41 tests pass; found and fixed 3 SQL Server-only defects (below). **Remaining:** Alembic, and a run on a full SQL Server edition/Azure SQL | Closed the main portability gap |
 | INF-2 | Celery/Redis for async call processing | Upload processes synchronously (fine for demo, not for volume) |

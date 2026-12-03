@@ -298,3 +298,38 @@ def test_smtp_provider_misconfigured_fails_closed(client, H, monkeypatch):
     assert r.status_code == 502 and "not configured" in r.json()["detail"]
     recs = client.get(f"/api/advisor/recommendations?customer_id={cid}", headers=H["rm"]).json()
     assert next(x for x in recs if x["id"] == rid)["approval_status"] == "approved"   # not marked sent; can retry
+
+
+# ---------------------------------------------------------------- labelled evaluation harness
+def test_evaluation_metrics_and_honesty_flags(tmp_path):
+    from call_monitoring import evaluation as ev
+    rules = [dict(id=i, **r) for i, r in enumerate(cm.DEFAULT_RULES)]
+    seg = lambda t: [{"speaker": "Advisor", "text": t}]
+    calls = [{"id": "a", "segments": seg("I guarantee returns"), "expected": ["misleading_claim"], "labelled_by": "qa1"},      # TP
+             {"id": "b", "segments": seg("have a nice day"), "expected": ["misleading_claim"], "labelled_by": "qa1"},          # FN
+             {"id": "c", "segments": seg("nobody will know"), "expected": [], "labelled_by": "qa1"}]                           # FP (prohibited_statement)
+    rep = ev.evaluate(calls, ev.rules_predictor(rules))
+    mc = rep["per_category"]["misleading_claim"]
+    assert (mc["tp"], mc["fn"], mc["fp"]) == (1, 1, 0) and mc["precision"] == 1.0 and mc["recall"] == 0.5
+    assert rep["per_category"]["prohibited_statement"]["precision"] == 0.0
+    assert ("b", "misleading_claim") in rep["missed"] and ("c", "prohibited_statement") in rep["false_alarms"]
+    assert rep["reliable"] is False and "Do not quote" in rep["note"]          # 3 calls can never be 'reliable'
+
+
+def test_evaluation_rejects_bad_label_files_and_flags_self_labelled_sets(tmp_path):
+    from call_monitoring import evaluation as ev
+    bad = tmp_path / "bad.jsonl"
+    bad.write_text('{"id": 1, "segments": "nope", "expected": []}\n', encoding="utf-8")
+    with pytest.raises(ValueError):
+        ev.load_labels(bad)
+    empty = tmp_path / "empty.jsonl"
+    empty.write_text("\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        ev.load_labels(empty)
+    sample = ev.load_labels(ROOT / "data" / "eval" / "call_labels_sample.jsonl")
+    rules = [dict(id=i, **r) for i, r in enumerate(cm.DEFAULT_RULES)]
+    rep = ev.evaluate(sample, ev.rules_predictor(rules))
+    assert rep["reliable"] is False and rep["micro"]["recall"] == 1.0           # agrees with its author, proves nothing more
+    # the paraphrase probe documents the known weakness: keyword rules miss rewordings
+    probe = ev.evaluate(ev.load_labels(ROOT / "data" / "eval" / "call_labels_paraphrase_probe.jsonl"), ev.rules_predictor(rules))
+    assert probe["micro"]["recall"] < 0.5 and probe["missed"]
