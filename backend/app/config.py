@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     smtp_from: str = ""
     smtp_starttls: bool = True
 
+    # Call analysis: "sync" = analyse inside the upload request (default, simplest); "async" = queue a job and return
+    # at once. Async needs a worker: JOB_WORKER=embedded (thread inside the API) or `python scripts/worker.py`.
+    call_processing: str = "sync"  # sync | async
+    job_worker: str = "off"  # off | embedded
+
     recordings_dir: str = str(ROOT / "data" / "recordings")
     recording_retention_days: int = 365  # company policy placeholder; configurable
     dormancy_days: int = 90

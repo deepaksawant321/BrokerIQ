@@ -3,6 +3,7 @@ import os
 import uuid
 from datetime import datetime
 
+from fastapi.responses import JSONResponse
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -13,7 +14,7 @@ from ..core import audit, ensure_customer_access, publish, require
 from ..db import get_db
 from ..crypto import write_recording
 from ..security import mask_text
-from .. import services
+from .. import jobs, services
 
 router = APIRouter()
 S = get_settings()
@@ -41,10 +42,34 @@ async def upload_call(request: Request, customer_id: int = Form(...), advisor_id
     db.add(call)
     db.commit()
     audit(db, user, "call_uploaded", "Call", call.id, {"bytes": len(data)}, request)
+    if S.call_processing == "async":
+        # Consent is checked up front so a refused call fails fast instead of sitting in the queue.
+        cust = db.get(m.Customer, customer_id)
+        if not (consent_verified and cust.consent_call_recording):
+            call.status = "failed"
+            db.commit()
+            raise HTTPException(409, "Recording consent not verified for this customer; call will not be processed.")
+        call.status = "queued"
+        job = jobs.enqueue(db, "call.process", {"call_id": call.id, "ext": ext, "scenario": scenario}, user.id)
+        return JSONResponse({"call_id": call.id, "queued": True, "job_id": job.id, "status": "queued"}, status_code=202)
     try:
         return services.process_call(db, call, data, file.filename, user, scenario)
     except PermissionError as e:
         raise HTTPException(409, str(e))
+
+
+@router.get("/jobs/{job_id}")
+def job_status(job_id: int, user=Depends(require("calls.view")), db: Session = Depends(get_db)):
+    j = db.get(m.Job, job_id)
+    if not j:
+        raise HTTPException(404)
+    if j.kind == "call.process":  # same visibility as the call itself
+        c = db.get(m.Call, j.payload.get("call_id"))
+        if user.role.name == "Relationship Manager" and (not c or c.advisor_id != user.advisor_id):
+            raise HTTPException(404)
+    return {"id": j.id, "kind": j.kind, "status": j.status, "attempts": j.attempts, "max_attempts": j.max_attempts,
+            "result": j.result, "error": j.error, "created_at": j.created_at.isoformat(),
+            "finished_at": j.finished_at.isoformat() if j.finished_at else None}
 
 
 @router.get("/calls")

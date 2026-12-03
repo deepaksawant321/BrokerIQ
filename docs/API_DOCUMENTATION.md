@@ -47,6 +47,7 @@ Interactive docs: run the API and open `/docs` (Swagger) or `/openapi.json`. Aut
 | GET | `/api/dormant` | Dormant |
 | GET | `/api/events` | Events |
 | GET | `/api/health` | Health |
+| GET | `/api/jobs/{job_id}` | Job Status |
 | GET | `/api/knowledge` | Knowledge |
 | POST | `/api/knowledge` | Add Doc |
 | POST | `/api/knowledge/{did}/approve` | Approve Doc |

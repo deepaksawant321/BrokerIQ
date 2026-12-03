@@ -1,5 +1,5 @@
 # Roadmap
 **Now (built):** unified schema, three modules with mock providers, event integration, RBAC/audit, 18-page UI, Power BI spec, advisor meeting summaries, 51 tests, encryption at rest.
 **Next 4 weeks:** SEC-2 cookie auth (SEC-1 encryption done) · INF-1 SQL Server validation + Alembic · AIG-1 labelled call set (harness built; needs reviewers' labels) · Playwright E2E · PBI .pbix.
-**Quarter:** async processing (Celery/Redis) · in-app scheduler for the drift check · uplift modelling · SMS/WhatsApp vendor integration (approved sending via mock/SMTP email and meeting summaries are built; live-LLM evaluation on real notes still needed) · SSO (OIDC) · pilot with one branch and a real holdout.
+**Quarter:** Celery/Redis if volume needs a broker · in-app scheduler for the drift check · uplift modelling · SMS/WhatsApp vendor integration (approved sending via mock/SMTP email and meeting summaries are built; live-LLM evaluation on real notes still needed) · SSO (OIDC) · pilot with one branch and a real holdout.
 **Later:** multilingual STT/analysis, embedding-based RAG, regulator-specific rule packs, advisor coaching analytics.

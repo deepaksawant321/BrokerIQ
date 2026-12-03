@@ -17,7 +17,20 @@ export default function Calls() {
     e.preventDefault(); if (!file) return; setBusy(true); setMsg("");
     const fd = new FormData(); fd.append("customer_id", cust); fd.append("advisor_id", adv); fd.append("consent_verified", String(consent)); fd.append("file", file);
     if (scn) fd.append("scenario", scn);
-    try { const x = await api<Row>("/calls/upload", { form: fd }); setMsg(`Call #${x.call_id} analysed: ${x.alerts} potential risk flag(s), overall risk ${x.risk}${x.is_mock ? " (mock STT/LLM)" : ""}.`); reload(); }
+    try {
+      let x = await api<Row>("/calls/upload", { form: fd });
+      if (x.queued) {  // async mode: the server queued a job; poll it until the worker finishes
+        setMsg(`Call #${x.call_id} queued for analysis (job ${x.job_id})…`); reload();
+        for (let i = 0; i < 90; i++) {
+          await new Promise(res => setTimeout(res, 2000));
+          const j = await api<Row>(`/jobs/${x.job_id}`);
+          if (j.status === "succeeded") { x = { call_id: x.call_id, ...j.result, is_mock: x.is_mock }; break; }
+          if (j.status === "failed") throw new Error(`Analysis failed: ${j.error ?? "unknown error"}`);
+          if (i === 89) throw new Error(`Call #${x.call_id} is still queued - the background worker may not be running.`);
+        }
+      }
+      setMsg(`Call #${x.call_id} analysed: ${x.alerts} potential risk flag(s), overall risk ${x.risk}${x.is_mock ? " (mock STT/LLM)" : ""}.`); reload();
+    }
     catch (er) { setMsg((er as Error).message); } finally { setBusy(false); }
   }
   return (

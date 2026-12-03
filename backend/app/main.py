@@ -2,6 +2,7 @@ import json
 import logging
 import time
 import uuid
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import get_settings
 from .db import Base, engine
 from .routers import activation, advisor, auth_platform, calls, dashboard
-from . import services  # noqa: F401  (registers event handlers)
+from . import jobs, services  # noqa: F401  (services registers event handlers)
 
 
 class JsonFormatter(logging.Formatter):
@@ -25,7 +26,19 @@ log = logging.getLogger("brokeriq")
 log.addHandler(_h)
 log.setLevel(logging.INFO)
 
-app = FastAPI(title="BrokerIQ API", version="0.1.0",
+@asynccontextmanager
+async def lifespan(_app):
+    worker = None
+    if get_settings().job_worker == "embedded":
+        worker = jobs.Worker()
+        worker.start()
+        log.info("embedded job worker started", extra={"ctx": {"worker": worker.id}})
+    yield
+    if worker:
+        worker.stop()
+
+
+app = FastAPI(title="BrokerIQ API", version="0.1.0", lifespan=lifespan,
               description="Unified API for Dormant Customer Activation, AI Call Monitoring and the AI Advisor Assistant.")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000"], allow_methods=["*"], allow_headers=["*"],
                    allow_credentials=False)

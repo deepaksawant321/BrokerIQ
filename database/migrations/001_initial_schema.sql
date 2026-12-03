@@ -286,6 +286,27 @@ CREATE TABLE [DriftReports] (
 
 CREATE INDEX [ix_DriftReports_model_version_id] ON [DriftReports] (model_version_id);
 
+CREATE TABLE [Jobs] (
+	id INTEGER NOT NULL IDENTITY, 
+	kind VARCHAR(40) NOT NULL, 
+	payload NVARCHAR(max) NOT NULL, 
+	status VARCHAR(12) NOT NULL, 
+	attempts INTEGER NOT NULL, 
+	max_attempts INTEGER NOT NULL, 
+	run_after DATETIME NOT NULL, 
+	locked_by VARCHAR(40) NULL, 
+	locked_at DATETIME NULL, 
+	result NVARCHAR(max) NULL, 
+	error VARCHAR(500) NULL, 
+	created_by INTEGER NULL, 
+	created_at DATETIME NOT NULL, 
+	finished_at DATETIME NULL, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(created_by) REFERENCES [Users] (id)
+);
+
+CREATE INDEX ix_jobs_pick ON [Jobs] (status, run_after);
+
 CREATE TABLE [KnowledgeDocuments] (
 	id INTEGER NOT NULL IDENTITY, 
 	title VARCHAR(200) NOT NULL, 

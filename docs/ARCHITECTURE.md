@@ -32,4 +32,4 @@ audio → consent gate → STT (Whisper-compatible or mock) → approved rules o
 approved KB chunks (TF-IDF) + pseudonymised customer aggregates → guarded prompt → cited answer / draft → advisor approval.
 
 ## Deployment
-Docker (backend, frontend, SQL Server) in `docker-compose.yml` — **untested here**. Redis/Celery reserved for async calls (INF-2).
+Docker (backend, frontend, SQL Server) in `docker-compose.yml` — **untested here**. Async call analysis uses a database-backed job queue (`backend/app/jobs.py`, table `Jobs`): `CALL_PROCESSING=async` returns 202 at once and a worker (`JOB_WORKER=embedded` thread, or one or more `python scripts/worker.py` processes) analyses the call - one claim per job, retry with back-off, stale-lock recovery, idempotent handler. Swap for Celery/RQ if volume needs a broker; the handler contract is small.

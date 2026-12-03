@@ -9,7 +9,7 @@ cd ..\frontend ; npm install ; npm run dev                     # UI on http://lo
 ```
 Note: in dev the JWT secret is random per process, so restarting the API signs everyone out.
 ## SQL Server (validated on SQL Server 2025 Express / LocalDB)
-One command re-runs the whole validation (creates a throwaway DB, applies scripts, runs 59 tests, checks views):
+One command re-runs the whole validation (creates a throwaway DB, applies scripts, runs 67 tests, checks views):
 ```powershell
 powershell -File scripts/validate_mssql.ps1
 ```
@@ -27,6 +27,8 @@ Default `MESSAGING_PROVIDER=mock`: the Send button records a *simulated* attempt
 Schedule `python scripts/drift_check.py` (daily/weekly) with cron or Windows Task Scheduler; it stores a report, exits 1 on significant drift so the scheduler can alert, and retrains only if you add `--retrain-if-drifted`. Run `POST /api/activation/run` once after upgrading so the active model carries its training reference.
 ## Evaluating call monitoring
 `python scripts/evaluate_calls.py <labels.jsonl> [--db] [--json report.json]` (label format in `ai-services/call_monitoring/evaluation.py`). Use calls labelled by Compliance reviewers; the output says when the sample is too small to quote.
+## Background processing
+Default is synchronous. For async call analysis set `CALL_PROCESSING=async` and run a worker: either `JOB_WORKER=embedded` (a thread inside the API process; simplest) or one or more separate `python scripts/worker.py` processes with the same `DATABASE_URL` and `FIELD_ENCRYPTION_KEY`. Failed jobs retry 3 times with back-off, then the call is marked `failed`; `GET /api/jobs/{id}` shows state. Monitor the `Jobs` table for `failed` and long-`queued` rows.
 ## Encryption at rest
 * Set `FIELD_ENCRYPTION_KEY` (Fernet; comma-separated for rotation). Non-dev environments refuse to start without it. In dev a key file `.dev_field_key` (git-ignored) is created automatically.
 * Existing plaintext data: `python scripts/encrypt_data.py verify` (report) → `migrate` (encrypt rows + recordings in place) → `verify` (must say OK). Back up first.

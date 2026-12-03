@@ -268,6 +268,27 @@ Indexes/constraints: index `ix_AuditLogs_at` (at)
 
 Indexes/constraints: index `ix_DriftReports_model_version_id` (model_version_id)
 
+## Jobs
+
+| Column | Type | Null | Key / constraint |
+|---|---|---|---|
+| id | INTEGER | no | PK |
+| kind | VARCHAR(40) | no |  |
+| payload | JSON | no |  |
+| status | VARCHAR(12) | no |  |
+| attempts | INTEGER | no |  |
+| max_attempts | INTEGER | no |  |
+| run_after | DATETIME | no |  |
+| locked_by | VARCHAR(40) | yes |  |
+| locked_at | DATETIME | yes |  |
+| result | JSON | yes |  |
+| error | VARCHAR(500) | yes |  |
+| created_by | INTEGER | yes | FK → Users.id |
+| created_at | DATETIME | no |  |
+| finished_at | DATETIME | yes |  |
+
+Indexes/constraints: index `ix_jobs_pick` (status, run_after)
+
 ## KnowledgeDocuments
 
 | Column | Type | Null | Key / constraint |
@@ -354,7 +375,7 @@ Indexes/constraints: index `ix_Calls_advisor_id` (advisor_id); index `ix_Calls_c
 | sent_by | INTEGER | yes | FK → Users.id |
 | created_at | DATETIME | no |  |
 
-Indexes/constraints: index `ix_OutboundMessages_recommendation_id` (recommendation_id); index `ix_OutboundMessages_customer_id` (customer_id)
+Indexes/constraints: index `ix_OutboundMessages_customer_id` (customer_id); index `ix_OutboundMessages_recommendation_id` (recommendation_id)
 
 ## CallAnalysis
 
