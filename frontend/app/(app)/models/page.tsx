@@ -1,5 +1,5 @@
 "use client";
-import { Badge, Card, DataTable, PageHeader, State } from "@/components/ui";
+import { Badge, Card, DataTable, PageHeader, State, ts } from "@/components/ui";
 import { Row } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 
@@ -20,7 +20,7 @@ export default function Models() {
           { key: "module", label: "Module" }, { key: "provider", label: "Provider" }, { key: "is_mock", label: "Mode", render: x => x.is_mock ? <Badge v="draft">mock</Badge> : <Badge v="approved">live</Badge> },
           { key: "calls", label: "Calls", align: "right" }, { key: "prompt_tokens", label: "Prompt tok", align: "right" }, { key: "completion_tokens", label: "Compl. tok", align: "right" },
           { key: "cost_usd", label: "Cost $", align: "right" }, { key: "blocked", label: "Blocked", align: "right" }]} />}</Card>
-        <Card title="Event stream (module integration)">{ev && <DataTable rows={ev} cols={[{ key: "at", label: "At", render: x => new Date(x.at).toLocaleString() }, { key: "name", label: "Event" }, { key: "customer_id", label: "Customer" }, { key: "handled", label: "Handled", render: x => x.handled ? "✓" : <Badge v="failed">failed</Badge> }]} />}</Card>
+        <Card title="Event stream (module integration)">{ev && <DataTable rows={ev} cols={[{ key: "at", label: "At", render: x => ts(x.at) }, { key: "name", label: "Event" }, { key: "customer_id", label: "Customer" }, { key: "handled", label: "Handled", render: x => x.handled ? "✓" : <Badge v="failed">failed</Badge> }]} />}</Card>
       </div>
     </>
   );

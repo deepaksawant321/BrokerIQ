@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Badge, Btn, Card, PageHeader, State } from "@/components/ui";
+import { Badge, Btn, Card, PageHeader, State, ts } from "@/components/ui";
 import { api, Row, session } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 
@@ -27,7 +27,7 @@ export default function Alerts() {
         {data?.map(a => (
           <Card key={a.id}>
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <b>Alert #{a.id}</b><span className="text-slate-500">· <a className="text-teal-600 hover:underline" href={`/calls/${a.call_id}`}>Call #{a.call_id}</a> · {Math.round(a.call_timestamp_sec)}s · {new Date(a.detected_at).toLocaleString()}</span>
+              <b>Alert #{a.id}</b><span className="text-slate-500">· <a className="text-teal-600 hover:underline" href={`/calls/${a.call_id}`}>Call #{a.call_id}</a> · {Math.round(a.call_timestamp_sec)}s · {ts(a.detected_at)}</span>
               <Badge v={a.severity} /><span className="rounded bg-slate-100 px-2 py-0.5 text-xs">{a.risk_category.replace(/_/g, " ")}</span><Badge v={a.review_status} />
             </div>
             <blockquote className="mt-2 border-l-4 border-red-300 bg-red-50/50 px-3 py-2 text-sm italic">“{a.excerpt}”</blockquote>

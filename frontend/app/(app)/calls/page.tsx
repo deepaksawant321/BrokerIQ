@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
-import { Badge, Btn, Card, DataTable, PageHeader, State } from "@/components/ui";
+import { Badge, Btn, Card, DataTable, PageHeader, State, ts } from "@/components/ui";
 import { api, Row, session } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 
@@ -38,7 +38,7 @@ export default function Calls() {
         </Card>)}
       <Card title="Analysed calls"><State loading={loading} error={error} />
         {data && <DataTable onRow={x => r.push(`/calls/${x.id}`)} rows={data} cols={[
-          { key: "id", label: "Call" }, { key: "started_at", label: "When", render: x => new Date(x.started_at).toLocaleString() },
+          { key: "id", label: "Call" }, { key: "started_at", label: "When", render: x => ts(x.started_at) },
           { key: "customer_id", label: "Customer" }, { key: "advisor_id", label: "Advisor" }, { key: "duration_sec", label: "Sec", align: "right" },
           { key: "overall_risk", label: "Risk", render: x => x.overall_risk ? <Badge v={x.overall_risk} /> : "—" },
           { key: "alerts", label: "Flags", align: "right" }, { key: "quality_score", label: "Quality", align: "right" },

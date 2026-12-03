@@ -80,5 +80,11 @@ export function DataTable({ cols, rows, onRow, max = "28rem" }: { cols: Col[]; r
   );
 }
 
+/** The API sends UTC datetimes without a zone suffix; `new Date()` would read those as local time (wrong by the UTC offset). */
+export const ts = (s: string | null | undefined) => {
+  if (!s) return "—";
+  return new Date(/(Z|[+-]\d\d:?\d\d)$/.test(s) ? s : s + "Z").toLocaleString();
+};
+
 export const inr = (n: number | null | undefined) => n == null ? "—" : "₹" + Math.round(n).toLocaleString("en-IN");
 export const pct = (n: number | null | undefined, d = 1) => n == null ? "—" : `${(n * 100).toFixed(d)}%`;

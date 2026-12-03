@@ -38,8 +38,9 @@ export default function Shell({ children }: { children: ReactNode }) {
   }, [router]);
   useEffect(() => setMenu(false), [path]);
 
-  if (!user) return <div className="grid min-h-screen place-items-center text-sm text-slate-400">Loading…</div>;
-  const items = NAV.filter(n => user.permissions.includes(n.perm));
+  // The page is rendered (and prerendered) even before the session is known so Next can validate it for instant
+  // navigation; only the user-specific chrome waits. Pages fetch their own data and every API call needs a token.
+  const items = user ? NAV.filter(n => user.permissions.includes(n.perm)) : [];
   const groups = [...new Set(items.map(i => i.group))];
   const unread = notes.filter(n => !n.is_read).length;
 
@@ -66,7 +67,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         <header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur">
           <button className="rounded-lg border px-2 py-1 text-sm lg:hidden" onClick={() => setMenu(m => !m)} aria-label="Toggle navigation">☰</button>
           <div className="hidden text-xs text-slate-500 lg:block">Synthetic demo environment — no real customer data</div>
-          <div className="relative flex items-center gap-4">
+          {user && <div className="relative flex items-center gap-4">
             <button onClick={() => setOpen(o => !o)} className="relative rounded-lg border border-slate-200 px-2.5 py-1 text-sm" aria-label="Notifications">
               🔔{unread > 0 && <span className="absolute -right-1 -top-1 rounded-full bg-red-600 px-1 text-[10px] text-white">{unread}</span>}
             </button>
@@ -81,7 +82,7 @@ export default function Shell({ children }: { children: ReactNode }) {
               </div>)}
             <div className="text-right"><div className="text-sm font-medium leading-tight text-navy-900">{user.full_name}</div><div className="text-[11px] text-slate-500">{user.role}</div></div>
             <button className="text-xs text-teal-600 hover:underline" onClick={() => { session.clear(); router.replace("/login"); }}>Sign out</button>
-          </div>
+          </div>}
         </header>
         <main className="mx-auto max-w-[1400px] p-4 lg:p-6">{children}</main>
       </div>
