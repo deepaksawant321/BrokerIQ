@@ -53,6 +53,17 @@ CREATE TABLE [Customers] (
 
 CREATE INDEX ix_customer_status ON [Customers] (status);
 
+CREATE TABLE [InstanceInfo] (
+	id INTEGER NOT NULL IDENTITY, 
+	instance_id VARCHAR(64) NOT NULL, 
+	name VARCHAR(120) NOT NULL, 
+	key_check VARCHAR(400) NOT NULL, 
+	created_at DATETIME NOT NULL, 
+	PRIMARY KEY (id), 
+	UNIQUE (instance_id)
+);
+
+
 CREATE TABLE [Roles] (
 	id INTEGER NOT NULL IDENTITY, 
 	name VARCHAR(50) NOT NULL, 

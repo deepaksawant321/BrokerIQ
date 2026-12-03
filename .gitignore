@@ -10,3 +10,4 @@ node_modules/
 .dev_field_key
 .demo_credentials_mssql.txt
 .dev_blind_key
+instances/

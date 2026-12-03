@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     login_ip_limit: int = 20  # failed logins per IP per window before HTTP 429
     login_ip_window_minutes: int = 10
     environment: str = "dev"
+    # Dedicated-instance identity (one customer firm per deployment). Set by scripts/provision_instance.py; when set the
+    # API refuses to start against a database stamped for another instance or encrypted with another instance's key.
+    instance_id: str = ""
+    instance_name: str = ""
 
     # Generative AI + speech. Empty key => deterministic MOCK mode (clearly labelled in outputs).
     gemini_api_key: str = ""

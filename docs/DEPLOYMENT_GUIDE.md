@@ -9,7 +9,7 @@ cd ..\frontend ; npm install ; npm run dev                     # UI on http://lo
 ```
 Note: in dev the JWT secret is random per process, so restarting the API signs everyone out.
 ## SQL Server (validated on SQL Server 2025 Express / LocalDB)
-One command re-runs the whole validation (creates a throwaway DB, applies scripts, runs 92 tests, checks views):
+One command re-runs the whole validation (creates a throwaway DB, applies scripts, runs 101 tests, checks views):
 ```powershell
 powershell -File scripts/validate_mssql.ps1
 ```
@@ -40,5 +40,15 @@ The UI signs in with httpOnly cookies, so page scripts cannot read the token: `b
 * Store the key in a secrets manager, never in the database or its backups. **Losing the key makes the data unrecoverable.**
 * Also enable SQL Server TDE and disk encryption (defence in depth; this layer protects against DB/backup/file-share exposure, not a compromised app server).
 
+## Dedicated instances (SaaS delivery model)
+One customer firm = one isolated instance: its own database, field-encryption key, blind-index key, JWT secret, recordings store, ports and (optionally) compose project. Nothing is shared, so a leak or key compromise at one firm cannot reach another, and each firm can be upgraded, backed up and restored on its own schedule.
+```powershell
+python scripts/provision_instance.py acme --name "Acme Securities" --admin-email it@acme.example           # SQLite file (small/pilot)
+python scripts/provision_instance.py acme --name "Acme Securities" --admin-email it@acme.example --database-url "<EMPTY SQL Server db>"
+python scripts/instances.py list | verify [slug] | upgrade [slug] | run <slug>
+```
+Provisioning writes `instances/<slug>/` (git-ignored): `.env` with freshly generated secrets, `instance.json` (non-secret metadata), `credentials.txt` (first admin password), `docker-compose.yml` (own project/ports/volumes, untested). It then applies Alembic, stamps the database with the instance id plus a key check value, and creates roles, the first Super Admin and the default call-compliance rules **unapproved** (the firm's Compliance Officer approves them). No demo data is loaded. Mock providers are the defaults.
+**Guard against wiring mistakes:** when `INSTANCE_ID` is set the API and `scripts/worker.py` refuse to start if the database is stamped for another instance, is unstamped, or the configured field key cannot decrypt the stamp (e.g. instance A's key on B's database). Fleet commands run each instance in a child process with only its own `.env`.
+Operator responsibilities that the scripts do not cover: creating the empty database on your SQL Server/Azure SQL (and one database per firm), DNS/TLS and the reverse proxy per firm (UI and API on one site, `ENVIRONMENT=prod`), per-instance backups together with that instance's `.env` (losing `FIELD_ENCRYPTION_KEY` loses the data), moving each `.env` secret into a vault, rotating the one-time admin password, offboarding (export, then delete database, recordings and `instances/<slug>/`), billing and a control-plane UI. `upgrade` is a plain `alembic upgrade head` per instance: back up first and upgrade one canary instance before the rest. Not yet verified: Docker/compose, a real multi-instance deployment behind a proxy.
 ## Production checklist
 TLS termination · secrets in a vault (incl. `FIELD_ENCRYPTION_KEY`) · set `ENVIRONMENT=prod` so cookies are `Secure` · serve UI and API from the same site (e.g. one domain behind a reverse proxy) and run uvicorn with `--proxy-headers` so the per-IP login throttle sees real client IPs · TDE on SQL Server · backups · log shipping · retention job · (`create_all` is already dev-only; apply `alembic upgrade head` as a deploy step) · restrict CORS to the real origin.

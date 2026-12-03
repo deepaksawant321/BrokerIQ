@@ -20,8 +20,12 @@ def main(argv=None) -> int:
     ap.add_argument("--interval", type=float, default=2.0)
     a = ap.parse_args(argv)
     from app import jobs, services  # noqa: F401  (services registers event handlers)
+    from app import instance
+    from app.config import get_settings
     from app.db import Base, SessionLocal, engine
-    Base.metadata.create_all(engine)
+    if get_settings().environment == "dev":
+        Base.metadata.create_all(engine)  # dev convenience only; other environments use Alembic
+    instance.verify(engine, SessionLocal)  # never process another instance's jobs
     wid = f"worker-{uuid.uuid4().hex[:6]}"
     print(f"{wid} started", flush=True)
     while True:

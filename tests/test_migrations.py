@@ -51,8 +51,14 @@ def test_baseline_refuses_to_downgrade(tmp_path):
     eng = create_engine(f"sqlite:///{(tmp_path / 'd.db').as_posix()}")
     cfg = _cfg(eng)
     command.upgrade(cfg, "head")
-    with pytest.raises(RuntimeError, match="Refusing to downgrade"):
+    with pytest.raises(RuntimeError, match="Downgrade is not supported"):   # newest revision refuses first
         command.downgrade(cfg, "base")
+    command.upgrade(cfg, "head")
+    eng2 = create_engine(f"sqlite:///{(tmp_path / 'e.db').as_posix()}")
+    cfg2 = _cfg(eng2)
+    command.upgrade(cfg2, "0001")
+    with pytest.raises(RuntimeError, match="Refusing to downgrade"):
+        command.downgrade(cfg2, "base")
     assert "Customers" in inspect(eng).get_table_names()        # nothing was dropped
 
 

@@ -451,3 +451,14 @@ class RefreshToken(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     replaced_by: Mapped[int | None] = mapped_column(nullable=True)
+
+
+class InstanceInfo(Base):
+    """Single row that ties this database to ONE dedicated instance (see instance.py). `key_check` is a known string
+    encrypted under the instance's field key, so an app started with another instance's keys is refused."""
+    __tablename__ = "InstanceInfo"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    instance_id: Mapped[str] = mapped_column(String(64), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    key_check: Mapped[str] = mapped_column(String(400))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)

@@ -227,5 +227,5 @@ def test_migration_0002_converts_existing_plaintext_staff_and_enforces_uniquenes
     with pytest.raises(IntegrityError), eng.begin() as c:                          # uniqueness now lives on the index
         c.execute(text("INSERT INTO Users (id, email, full_name, password_hash, role_id, is_active, failed_logins, created_at, email_bidx) "
                        "VALUES (2, 'LEGACY@x.invalid', 'Dup', 'h', 1, 1, 0, '2026-01-01', :b)"), {"b": bidx})
-    with pytest.raises(RuntimeError, match="Refusing to downgrade"):
+    with pytest.raises(RuntimeError, match="Downgrade is not supported"):   # 0003 (newest) refuses first; 0002 refuses too
         command.downgrade(cfg, "0001")

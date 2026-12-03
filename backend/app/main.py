@@ -8,9 +8,9 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
-from .db import Base, engine
+from .db import Base, SessionLocal, engine
 from .routers import activation, advisor, auth_platform, calls, dashboard
-from . import jobs, services  # noqa: F401  (services registers event handlers)
+from . import instance, jobs, services  # noqa: F401  (services registers event handlers)
 
 
 class JsonFormatter(logging.Formatter):
@@ -62,6 +62,7 @@ else:
     if "alembic_version" not in _inspect(engine).get_table_names():
         raise RuntimeError("Database has no migration history. Run `alembic upgrade head` (new database) or "
                            "`alembic stamp head` (existing database already at the current schema) before starting.")
+instance.verify(engine, SessionLocal)  # refuse to run against another dedicated instance's database or keys
 for r in (auth_platform.router, activation.router, calls.router, advisor.router, dashboard.router):
     app.include_router(r, prefix="/api")
 
@@ -73,5 +74,5 @@ def health():
     from .db import SessionLocal
     with SessionLocal() as db:
         llm = make_llm(db)
-    return {"status": "ok", "environment": s.environment, "llm_mode": "mock" if llm.is_mock else llm.provider,
+    return {"status": "ok", **instance.info(), "environment": s.environment, "llm_mode": "mock" if llm.is_mock else llm.provider,
             "stt_mode": "openai-whisper" if s.openai_api_key and s.stt_provider != "mock" else "mock"}
