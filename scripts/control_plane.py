@@ -4,6 +4,7 @@
   python scripts/control_plane.py run [--port 8900]         # serve the console on http://127.0.0.1:8900
   python scripts/control_plane.py reset-password <user>     # break-glass, needs shell access to this host (audited)
   python scripts/control_plane.py reset-mfa <user>          # break-glass: user re-enrols an authenticator at next sign-in
+  python scripts/control_plane.py reset-sso <user>          # break-glass: drop SSO binding / SSO-only so password+MFA works again
 Everyone signs in with password + authenticator app (TOTP). The first admin creates the other accounts in the console.
 Binds to 127.0.0.1 by default; to expose it, put it behind your own TLS reverse proxy and VPN/IP allow-list and set
 CP_SECURE_COOKIES=1. It is a separate service from every customer instance.
@@ -18,7 +19,7 @@ sys.path[:0] = [str(ROOT / "control-plane")]
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["init", "run", "reset-password", "reset-mfa"])
+    ap.add_argument("cmd", choices=["init", "run", "reset-password", "reset-mfa", "reset-sso"])
     ap.add_argument("user", nargs="?")
     ap.add_argument("--username", default="admin")
     ap.add_argument("--host", default="127.0.0.1")
@@ -41,7 +42,7 @@ def main(argv=None) -> int:
             print(f"First admin created.\n  user: {a.username}\n  temporary password: {pw}\n"
                   "Sign in, choose a new password and enrol your authenticator app. The password is not shown again.")
             return 0
-        if a.cmd in ("reset-password", "reset-mfa"):
+        if a.cmd in ("reset-password", "reset-mfa", "reset-sso"):
             if not a.user or not auth.get(a.user):
                 print("Unknown operator.", file=sys.stderr)
                 return 1
@@ -49,6 +50,10 @@ def main(argv=None) -> int:
                 pw = auth.reset_password(a.user)
                 cp.audit("cli", "operator_password_reset", a.user, "ok")
                 print(f"Temporary password for {a.user}: {pw}\n(shown once; they must change it at next sign-in)")
+            elif a.cmd == "reset-sso":
+                auth.reset_sso(a.user)
+                cp.audit("cli", "operator_sso_reset", a.user, "ok")
+                print(f"SSO binding and SSO-only cleared for {a.user}.")
             else:
                 auth.reset_mfa(a.user)
                 cp.audit("cli", "operator_mfa_reset", a.user, "ok")

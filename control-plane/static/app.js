@@ -33,7 +33,15 @@ $("go_mfa").onclick=()=>guard(async()=>{const r=await api("/cp/auth/mfa/verify",
 $("c_mfa").onkeydown=e=>{if(e.key==="Enter")$("go_mfa").click()};
 $("go_codes").onclick=()=>{$("codes").textContent="";enter(ME)};
 
-function showLogin(){ME=null;$("app").classList.add("hidden");$("login").classList.remove("hidden");$("who").textContent="";step("s_pw")}
+const SSO_ERRORS={denied:"Sign-in was refused.",not_linked:"No operator account is linked to that identity. Ask an admin to register your SSO e-mail.",
+  expired:"That sign-in attempt expired. Please try again.",failed:"Sign-in could not be completed. Please try again.",bad_token:"The identity provider's response was not accepted.",
+  idp_unreachable:"The identity provider could not be reached.",idp_error:"The identity provider returned an error.",mfa_required:"Your identity provider did not report multi-factor authentication.",
+  throttled:"Too many failed attempts from this address. Try again later.",misconfigured:"SSO is misconfigured; contact an admin."};
+async function initSso(){
+  try{const c=await api("/cp/sso/config");if(c.enabled){const b=$("ssoBox");b.classList.remove("hidden");b.style.display="block";$("ssoBtn").textContent="Sign in with "+c.name}}catch(e){}
+  const q=new URLSearchParams(location.search).get("sso_error");
+  if(q){history.replaceState(null,"","/");say("lmsg",SSO_ERRORS[q]||"Sign-in failed.",true)}}
+function showLogin(){ME=null;$("app").classList.add("hidden");$("login").classList.remove("hidden");$("who").textContent="";step("s_pw");initSso()}
 async function enter(me){
   ME=me;$("login").classList.add("hidden");$("app").classList.remove("hidden");
   $("who").replaceChildren(el("span",{textContent:`${me.user} (${me.role}) · `}),el("a",{href:"#",textContent:"sign out",style:"color:#fff",onclick:async ev=>{ev.preventDefault();await api("/cp/logout",{method:"POST"});showLogin()}}));
@@ -80,14 +88,20 @@ async function loadOps(){
       bP.onclick=()=>{if(confirm(`Reset ${o.username}'s password? Their sessions are signed out.`))opCall(`/cp/operators/${o.username}/reset-password`,"POST",null,"Password reset",r=>` Temporary password (shown once): ${r.temporary_password}`)};
       const bM=el("button",{textContent:"Reset MFA",disabled:self});
       bM.onclick=()=>{if(confirm(`Reset ${o.username}'s authenticator? Do this only after verifying who is asking.`))opCall(`/cp/operators/${o.username}/reset-mfa`,"POST",null,"MFA reset")};
-      act.append(role,bA,bP,bM);
+      const bS=el("button",{textContent:"SSO e-mail"});
+      bS.onclick=()=>{const v=prompt(`SSO e-mail for ${o.username} (blank removes it and the link to their identity):`,o.sso_email||"");if(v===null)return;
+        opCall(`/cp/operators/${o.username}`,"PATCH",{sso_email:v.trim()},v.trim()?"SSO e-mail saved (binds at their first SSO sign-in)":"SSO link removed")};
+      const bO=el("button",{textContent:o.sso_only?"Allow password":"Require SSO",disabled:self||!o.sso_email});
+      bO.onclick=()=>opCall(`/cp/operators/${o.username}`,"PATCH",{sso_only:!o.sso_only},o.sso_only?"Password sign-in allowed again":"Password sign-in disabled; SSO only");
+      act.append(role,bA,bP,bM,bS,bO);
       tb.append(el("tr",{},el("td",{textContent:o.username+(self?" (you)":"")}),el("td",{textContent:o.role}),
         el("td",{},o.mfa_enabled?pill("on","ok"):pill("not set up","warn")),
+        el("td",{},o.sso_email?el("span",{},pill(o.sso_bound?"linked":"awaiting first sign-in",o.sso_bound?"ok":"warn"),o.sso_only?pill("SSO only","mut"):"",el("div",{className:"mut",textContent:o.sso_email})):el("span",{className:"mut",textContent:"-"})),
         el("td",{},o.active?(o.locked?pill("locked","bad"):o.must_change_password?pill("must change password","warn"):pill("active","ok")):pill("deactivated","mut")),el("td",{},act)))}
   }catch(e){say("omsg",e.message,true)}}
 async function opCall(path,method,body,okText,extra){try{const r=await api(path,{method,...(body?{body}:{})});say("omsg",okText+"."+(extra?extra(r):""))}catch(e){say("omsg",e.message,true)}loadOps();audit()}
-$("o_add").onclick=async()=>{try{const r=await api("/cp/operators",{method:"POST",body:{username:$("o_user").value.trim(),role:$("o_role").value}});$("o_user").value="";
-  say("omsg",`Created ${r.username} (${r.role}). Temporary password (shown once): ${r.temporary_password}`)}catch(e){say("omsg",e.message,true)}loadOps();audit()};
+$("o_add").onclick=async()=>{try{const r=await api("/cp/operators",{method:"POST",body:{username:$("o_user").value.trim(),role:$("o_role").value,...($("o_sso").value.trim()?{sso_email:$("o_sso").value.trim()}:{})}});$("o_user").value=$("o_sso").value="";
+  say("omsg",`Created ${r.username} (${r.role}). `+(r.temporary_password?`Temporary password (shown once): ${r.temporary_password}`:r.note))}catch(e){say("omsg",e.message,true)}loadOps();audit()};
 $("cp_go").onclick=async()=>{try{await api("/cp/me/password",{method:"POST",body:{current_password:$("cp_cur").value,new_password:$("cp_new").value}});$("cp_cur").value=$("cp_new").value="";showLogin()}catch(e){say("cmsg",e.message,true)}};
 
 api("/cp/me").then(enter).catch(()=>showLogin());

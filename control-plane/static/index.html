@@ -23,7 +23,8 @@ label{display:grid;gap:4px;font-size:12px;color:var(--mut)}.grid{display:grid;gr
 <header><b>BrokerIQ control plane</b><span id="who"></span></header>
 <main id="login" class="card"><h2 id="lt">Operator sign-in</h2>
  <div id="s_pw" class="grid" style="grid-template-columns:1fr"><label>User<input id="u" autocomplete="username"></label>
-  <label>Password<input id="p" type="password" autocomplete="current-password"></label><button class="primary" id="go">Continue</button></div>
+  <label>Password<input id="p" type="password" autocomplete="current-password"></label><button class="primary" id="go">Continue</button>
+  <div id="ssoBox" class="hidden" style="display:none"><p class="mut" style="text-align:center;margin:6px 0">or</p><a id="ssoBtn" href="/cp/sso/start" style="display:block;text-align:center;text-decoration:none;border:1px solid var(--acc);color:var(--acc);border-radius:6px;padding:7px 10px"></a></div></div>
  <div id="s_change" class="grid hidden" style="grid-template-columns:1fr"><p class="mut">Choose your own password (12+ characters). The temporary one stops working.</p>
   <label>New password<input id="np" type="password" autocomplete="new-password"></label>
   <label>Repeat new password<input id="np2" type="password" autocomplete="new-password"></label><button class="primary" id="go_change">Save password</button></div>
@@ -46,9 +47,10 @@ label{display:grid;gap:4px;font-size:12px;color:var(--mut)}.grid{display:grid;gr
   <label style="margin-top:10px">Database URL (optional: empty SQL Server database; blank = SQLite file in the instance folder)<input id="n_db" autocomplete="off" placeholder="mssql+pyodbc:///?odbc_connect=..."></label>
   <p><button class="primary" id="prov">Provision</button></p><div id="pmsg"></div></section>
 <section class="card hidden" id="opsCard"><h2>Operators <span class="mut" style="font-weight:400">(admin)</span></h2>
-  <table><thead><tr><th>User</th><th>Role</th><th>MFA</th><th>State</th><th>Actions</th></tr></thead><tbody id="ops"></tbody></table>
+  <table><thead><tr><th>User</th><th>Role</th><th>MFA</th><th>SSO</th><th>State</th><th>Actions</th></tr></thead><tbody id="ops"></tbody></table>
   <div class="grid" style="margin-top:12px"><label>New username<input id="o_user" placeholder="priya"></label>
   <label>Role<select id="o_role"><option>operator</option><option>viewer</option><option>admin</option></select></label>
+  <label>SSO e-mail (optional)<input id="o_sso" placeholder="priya@firm.example"></label>
   <label>&nbsp;<button class="primary" id="o_add">Add operator</button></label></div><div id="omsg"></div></section>
  <section class="card"><h2>My account</h2><div class="grid"><label>Current password<input id="cp_cur" type="password" autocomplete="current-password"></label>
   <label>New password<input id="cp_new" type="password" autocomplete="new-password"></label><label>&nbsp;<button id="cp_go">Change password</button></label></div><div id="cmsg"></div></section>

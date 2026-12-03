@@ -50,7 +50,18 @@ _SCHEMA = """CREATE TABLE IF NOT EXISTS operators(
  must_change INTEGER NOT NULL DEFAULT 1, totp_secret TEXT, totp_pending TEXT, totp_enabled INTEGER NOT NULL DEFAULT 0,
  last_step INTEGER NOT NULL DEFAULT 0, recovery TEXT NOT NULL DEFAULT '[]', active INTEGER NOT NULL DEFAULT 1,
  epoch INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, locked_until REAL NOT NULL DEFAULT 0,
- created_at TEXT NOT NULL, created_by TEXT NOT NULL, last_login TEXT)"""
+ created_at TEXT NOT NULL, created_by TEXT NOT NULL, last_login TEXT,
+ sso_email TEXT, sso_issuer TEXT, sso_sub TEXT, sso_only INTEGER NOT NULL DEFAULT 0)"""
+_SSO_COLUMNS = {"sso_email": "TEXT", "sso_issuer": "TEXT", "sso_sub": "TEXT", "sso_only": "INTEGER NOT NULL DEFAULT 0"}
+
+
+def _migrate(c) -> None:
+    have = {r[1] for r in c.execute("PRAGMA table_info(operators)")}
+    for col, typ in _SSO_COLUMNS.items():  # databases created before SSO support gain the columns in place
+        if col not in have:
+            c.execute(f"ALTER TABLE operators ADD COLUMN {col} {typ}")
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_operators_sso ON operators(sso_issuer, sso_sub) WHERE sso_sub IS NOT NULL")
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_operators_sso_email ON operators(lower(sso_email)) WHERE sso_email IS NOT NULL")
 
 
 @contextmanager
@@ -65,6 +76,7 @@ def conn():
         c.row_factory = sqlite3.Row
         try:
             c.execute(_SCHEMA)
+            _migrate(c)
             if fresh:
                 prov._private(path)
                 if legacy.exists():  # single shared login from the first control-plane release -> first admin account
@@ -107,7 +119,8 @@ def list_all() -> list[dict]:
 def public(r) -> dict:
     return {"username": r["username"], "role": r["role"], "active": bool(r["active"]), "mfa_enabled": bool(r["totp_enabled"]),
             "must_change_password": bool(r["must_change"]), "locked": r["locked_until"] > time.time(),
-            "created_at": r["created_at"], "created_by": r["created_by"], "last_login": r["last_login"]}
+            "created_at": r["created_at"], "created_by": r["created_by"], "last_login": r["last_login"],
+            "sso_email": r["sso_email"], "sso_bound": r["sso_sub"] is not None, "sso_only": bool(r["sso_only"])}
 
 
 # ---------------------------------------------------------------- passwords
@@ -199,6 +212,50 @@ def update(username: str, role: str | None = None, active: bool | None = None) -
             c.execute("UPDATE operators SET role=?, epoch=epoch+1 WHERE username=?", (role, username))
         if active is not None:
             c.execute("UPDATE operators SET active=?, epoch=epoch+1 WHERE username=?", (int(active), username))
+
+
+# ---------------------------------------------------------------- SSO identity binding
+def find_for_sso(issuer: str, sub: str, email: str | None, email_verified: bool) -> tuple[sqlite3.Row | None, str]:
+    """Map a validated IdP identity to an operator. Returns (row, why) where why is 'sub' | 'bound' | a refusal reason.
+    Binding happens once, via the e-mail an admin pre-registered, and only when the IdP says that e-mail is verified."""
+    with conn() as c:
+        r = c.execute("SELECT * FROM operators WHERE sso_issuer=? AND sso_sub=?", (issuer, sub)).fetchone()
+        if r:
+            return r, "sub"
+        if not email or not email_verified:
+            return None, "no_verified_email"
+        r = c.execute("SELECT * FROM operators WHERE lower(sso_email)=lower(?)", (email,)).fetchone()
+        if not r:
+            return None, "not_linked"
+        if r["sso_sub"] is not None:
+            return None, "identity_conflict"  # that account is already bound to a different person at the IdP
+        c.execute("UPDATE operators SET sso_issuer=?, sso_sub=? WHERE username=?", (issuer, sub, r["username"]))
+        return c.execute("SELECT * FROM operators WHERE username=?", (r["username"],)).fetchone(), "bound"
+
+
+def set_sso(username: str, email: str | None = None, only: bool | None = None, clear_email: bool = False) -> None:
+    """Register/replace/clear the e-mail an operator will sign in with (always drops any existing binding) and/or toggle SSO-only."""
+    with conn() as c:
+        if clear_email or email is not None:
+            new = None if clear_email else email.strip()
+            if new is not None and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", new):
+                raise AuthError("That does not look like an e-mail address")
+            try:
+                c.execute("UPDATE operators SET sso_email=?, sso_issuer=NULL, sso_sub=NULL"
+                          + (", sso_only=0, epoch=epoch+1" if new is None else "") + " WHERE username=?", (new, username))
+            except sqlite3.IntegrityError:
+                raise AuthError("Another operator already uses that SSO e-mail")
+        if only is not None:
+            r = c.execute("SELECT sso_email FROM operators WHERE username=?", (username,)).fetchone()
+            if only and not (r and r["sso_email"]):
+                raise AuthError("Register an SSO e-mail before requiring SSO")
+            c.execute("UPDATE operators SET sso_only=?" + (", epoch=epoch+1" if only else "") + " WHERE username=?", (int(only), username))
+
+
+def reset_sso(username: str) -> None:
+    """Break-glass: forget the binding and the SSO-only requirement (password + MFA sign-in works again)."""
+    with conn() as c:
+        c.execute("UPDATE operators SET sso_issuer=NULL, sso_sub=NULL, sso_only=0, epoch=epoch+1 WHERE username=?", (username,))
 
 
 def active_admins() -> int:

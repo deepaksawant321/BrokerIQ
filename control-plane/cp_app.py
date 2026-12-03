@@ -8,6 +8,8 @@ Security design
 * Session = HMAC-signed httpOnly SameSite=Strict cookie (30 min) carrying the account's `epoch`; deactivating, re-roling,
   resetting a password or MFA bumps the epoch, so existing sessions die on their next request. Role is read from the DB each time.
 * Throttles: 5 failures per IP / 10 min (429) and 5 failures per account -> 15 min lock. Writes need `X-CP-Request: 1`.
+* Optional OIDC single sign-on (cp_sso.py): authorization code + PKCE, IdP identity bound to a pre-registered operator, no
+  auto-provisioning, roles stay local. `sso_only` accounts cannot use a password at all.
 * Instance secrets (.env, database URLs, keys) are never returned or logged. A new instance's first admin password is shown once.
 * Every state-changing action is appended to instances/_control/audit.jsonl with the operator's username and role.
 * Destructive actions need explicit confirmation: upgrade -> confirm_backup, decommission -> typed slug (admin only).
@@ -29,7 +31,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +39,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import instances as fleet  # noqa: E402
 import provision_instance as prov  # noqa: E402
 import cp_auth as auth  # noqa: E402
+import cp_sso as sso  # noqa: E402
 from cp_auth import cp_dir  # noqa: E402
 
 SESSION_SECONDS, PENDING_SECONDS = 30 * 60, 10 * 60
@@ -252,6 +255,9 @@ def login(body: LoginIn, request: Request, response: Response):
             auth.register_failure(row["username"])
         audit(body.user[:40], "login_failed", None, "denied", request)
         raise HTTPException(401, "Invalid credentials")
+    if row["sso_only"]:
+        audit(row["username"], "login_blocked", None, "account requires SSO", request)
+        raise HTTPException(403, "This account must sign in with SSO")
     _fail.pop(_ip(request), None)
     return {"next": _issue_pending(response, row["username"])}
 
@@ -318,6 +324,86 @@ def mfa_verify(body: CodeIn, request: Request, response: Response, row=Depends(p
     return out
 
 
+# ---------------------------------------------------------------- SSO (OpenID Connect)
+def _sso_cfg() -> dict | None:
+    try:
+        return sso.config()
+    except sso.SSOError:
+        return None
+
+
+def _sso_redirect(error: str | None = None) -> RedirectResponse:
+    r = RedirectResponse("/" + (f"?sso_error={error}" if error else ""), status_code=303)
+    r.delete_cookie("cp_sso", path="/cp/sso")
+    return r
+
+
+@app.get("/cp/sso/config")
+def sso_config():
+    cfg = _sso_cfg()
+    return {"enabled": bool(cfg), "name": cfg["name"] if cfg else None}
+
+
+@app.get("/cp/sso/start")
+def sso_start(request: Request):
+    cfg = _sso_cfg()
+    if not cfg:
+        raise HTTPException(404, "SSO is not configured")
+    try:
+        url, saved = sso.start(cfg)
+    except sso.SSOError as e:
+        audit("sso", "sso_failed", None, e.detail, request)
+        return _sso_redirect(e.code)
+    r = RedirectResponse(url, status_code=302)
+    # Lax (not Strict): the identity provider sends the browser back with a cross-site top-level GET, which must carry this cookie.
+    r.set_cookie("cp_sso", _sign({**saved, "k": "sso", "exp": time.time() + PENDING_SECONDS}), max_age=PENDING_SECONDS, httponly=True,
+                 samesite="lax", secure=os.environ.get("CP_SECURE_COOKIES") == "1", path="/cp/sso")
+    return r
+
+
+@app.get("/cp/sso/callback")
+def sso_callback(request: Request, code: str | None = None, state: str | None = None, error: str | None = None):
+    def fail(public: str, detail: str, actor: str = "sso"):
+        audit(actor, "sso_failed", None, detail[:200], request)
+        return _sso_redirect(public)
+
+    cfg = _sso_cfg()
+    if not cfg:
+        raise HTTPException(404, "SSO is not configured")
+    try:
+        recent = _check_ip_limit(request)
+    except HTTPException:
+        return _sso_redirect("throttled")
+    saved = _unsign(request.cookies.get("cp_sso") or "")
+    if not saved or saved.get("k") != "sso":
+        return fail("expired", "state cookie missing or expired")
+    if error:
+        return fail("denied", "identity provider returned an error")  # never echo IdP-supplied text
+    if not code or not state or not hmac.compare_digest(state, saved["state"]):
+        _fail_ip(request, recent)
+        return fail("failed", "state mismatch")
+    try:
+        claims = sso.complete(cfg, code, saved)
+    except sso.SSOError as e:
+        _fail_ip(request, recent)
+        return fail(e.code, e.detail)
+    verified = claims.get("email_verified") in (True, "true") or cfg["trust_email"]
+    row, why = auth.find_for_sso(cfg["issuer"], claims["sub"], claims.get("email"), bool(verified))
+    if row is None:
+        _fail_ip(request, recent)
+        return fail("not_linked" if why != "identity_conflict" else "denied", f"no operator for this identity ({why})")
+    if not row["active"]:
+        return fail("denied", "account is deactivated", row["username"])
+    if why == "bound":
+        audit(row["username"], "sso_bound", None, "first SSO sign-in linked the account", request)
+    _fail.pop(_ip(request), None)
+    auth.register_success(row["username"])
+    resp = _sso_redirect()
+    _issue_session(resp, row)
+    audit(row["username"], "login", None, "ok (sso)", request)
+    return resp
+
+
 @app.post("/cp/logout")
 def logout(response: Response, request: Request, op: dict = Depends(operator)):
     response.delete_cookie("cp_session", path="/")
@@ -359,15 +445,23 @@ def operators(op: dict = Depends(need("admin"))):
 class NewOperatorIn(BaseModel):
     username: str
     role: str
+    sso_email: str | None = Field(default=None, max_length=200)
+    sso_only: bool = False
 
 
 @app.post("/cp/operators", status_code=201)
 def add_operator(body: NewOperatorIn, request: Request, op: dict = Depends(need("admin"))):
+    if body.sso_only and not (body.sso_email and _sso_cfg()):
+        raise HTTPException(422, "SSO-only needs an SSO e-mail and SSO configured on this console")
     try:
         pw = auth.create(body.username, body.role, op["user"])
+        if body.sso_email:
+            auth.set_sso(body.username, email=body.sso_email, only=body.sso_only or None)
     except auth.AuthError as e:
         raise HTTPException(409 if "exists" in str(e) else 422, str(e))
-    audit(op["user"], "operator_created", body.username, f"role={body.role}", request)
+    audit(op["user"], "operator_created", body.username, f"role={body.role}" + (" sso" if body.sso_email else ""), request)
+    if body.sso_only:
+        return {"username": body.username, "role": body.role, "note": "This person signs in with SSO only (no password was issued)."}
     return {"username": body.username, "role": body.role, "temporary_password": pw,
             "note": "Shown once. They must change it and enrol an authenticator at first sign-in."}
 
@@ -375,6 +469,8 @@ def add_operator(body: NewOperatorIn, request: Request, op: dict = Depends(need(
 class PatchOperatorIn(BaseModel):
     role: str | None = None
     active: bool | None = None
+    sso_email: str | None = Field(default=None, max_length=200)  # "" clears the e-mail and the binding
+    sso_only: bool | None = None
 
 
 def _target(username: str, op: dict):
@@ -387,16 +483,27 @@ def _target(username: str, op: dict):
 @app.patch("/cp/operators/{username}")
 def patch_operator(username: str, body: PatchOperatorIn, request: Request, op: dict = Depends(need("admin"))):
     row = _target(username, op)
-    if username == op["user"]:
+    if username == op["user"] and (body.role is not None or body.active is not None):
         raise HTTPException(409, "You cannot change your own role or active state")
     loses_admin = row["role"] == "admin" and row["active"] and (body.role not in (None, "admin") or body.active is False)
     if loses_admin and auth.active_admins() <= 1:
         raise HTTPException(409, "This is the last active admin")
+    if body.sso_only is True and not _sso_cfg():
+        raise HTTPException(422, "SSO is not configured on this console")
+    if body.sso_only is True and username == op["user"]:
+        raise HTTPException(409, "You cannot require SSO for your own account")
     try:
         auth.update(username, body.role, body.active)
+        if body.sso_email is not None:
+            auth.set_sso(username, email=body.sso_email or None, clear_email=body.sso_email == "")
+        if body.sso_only is not None:
+            auth.set_sso(username, only=body.sso_only)
     except auth.AuthError as e:
         raise HTTPException(422, str(e))
-    audit(op["user"], "operator_updated", username, json.dumps(body.model_dump(exclude_none=True)), request)
+    changed = {k: v for k, v in body.model_dump(exclude_none=True).items() if k != "sso_email"}
+    if body.sso_email is not None:
+        changed["sso_email"] = "cleared" if body.sso_email == "" else "set"  # the address itself stays out of the log
+    audit(op["user"], "operator_updated", username, json.dumps(changed), request)
     return {"ok": True}
 
 
