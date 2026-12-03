@@ -8,6 +8,7 @@ Interactive docs: run the API and open `/docs` (Swagger) or `/openapi.json`. Aut
 | POST | `/api/activation/track` | Track |
 | GET | `/api/advisor/customer/{cid}/360` | Customer 360 |
 | POST | `/api/advisor/customer/{cid}/follow-up-draft` | Draft |
+| POST | `/api/advisor/customer/{cid}/meeting-summary` | Meeting Summary |
 | POST | `/api/advisor/customer/{cid}/suggestions` | Suggestions |
 | POST | `/api/advisor/query` | Query |
 | GET | `/api/advisor/recommendations` | Recommendations |

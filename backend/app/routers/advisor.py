@@ -1,8 +1,9 @@
 """Module C: advisor assistant, knowledge base, advisor performance."""
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -11,7 +12,8 @@ from ..core import audit, ensure_customer_access, require
 from ..db import get_db
 from .. import services
 
-from advisor_assistant import copilot  # noqa: E402
+from advisor_assistant import copilot, meeting  # noqa: E402
+from common.llm import PromptRejected  # noqa: E402
 
 router = APIRouter()
 
@@ -49,6 +51,39 @@ def draft(cid: int, body: DraftIn, user=Depends(require("advisor.use")), db: Ses
                                   is_mock=out["is_mock"], approval_status="draft")
     db.add(rec)
     db.commit()
+    return {**out, "recommendation_id": rec.id}
+
+
+class MeetingIn(BaseModel):
+    notes: str = Field(min_length=meeting.MIN_NOTES, max_length=meeting.MAX_NOTES)
+    channel: Literal["meeting", "call", "email", "chat"] = "meeting"
+    call_id: int | None = None
+
+
+@router.post("/advisor/customer/{cid}/meeting-summary")
+def meeting_summary(cid: int, body: MeetingIn, request: Request, user=Depends(require("advisor.use")), db: Session = Depends(get_db)):
+    """Structured summary of the advisor's own meeting notes. Saved as a DRAFT; it reaches the customer's interaction
+    history only when an advisor approves it (see `decide`). Nothing is sent to the customer."""
+    ensure_customer_access(db, user, cid)
+    c = db.get(m.Customer, cid)
+    if not c:
+        raise HTTPException(404)
+    if body.call_id is not None:
+        call = db.get(m.Call, body.call_id)
+        if not call or call.customer_id != cid:
+            raise HTTPException(422, "call_id does not belong to this customer")
+    try:
+        out = meeting.summarise_meeting(services.make_llm(db), body.notes, c.client_code, services.active_rules(db), user.id)
+    except PromptRejected as e:
+        raise HTTPException(422, str(e))
+    # `sources` carries the filing metadata for this kind (channel / linked call) so approval can create the interaction.
+    rec = m.AdvisorRecommendation(customer_id=cid, advisor_id=user.advisor_id, kind="meeting_summary", content=out["content"],
+                                  sources=[{"channel": body.channel, "call_id": body.call_id}], is_mock=out["is_mock"],
+                                  approval_status="draft")
+    db.add(rec)
+    db.commit()
+    audit(db, user, "meeting_summary_generated", "AdvisorRecommendation", rec.id,
+          {"notes_chars": len(body.notes), "flags": len(out["flags"])}, request)  # never log the notes themselves
     return {**out, "recommendation_id": rec.id}
 
 
@@ -91,13 +126,24 @@ def decide(rid: int, body: ApproveIn, request: Request, user=Depends(require("ad
     if not r:
         raise HTTPException(404)
     ensure_customer_access(db, user, r.customer_id)
+    if r.kind == "meeting_summary" and r.approval_status != "draft":
+        raise HTTPException(409, "This summary has already been decided")  # approving twice would file it twice
     if body.edited_content:
         r.content = body.edited_content
     r.approval_status = "approved" if body.approve else "rejected"
     r.approved_by = user.id
+    detail = {"approved": body.approve}
+    if r.kind == "meeting_summary" and body.approve:
+        # Approval files the (possibly edited) summary to the shared customer record, where Customer 360 shows it.
+        meta = (r.sources or [{}])[0]
+        it = m.CustomerInteraction(customer_id=r.customer_id, advisor_id=r.advisor_id, call_id=meta.get("call_id"),
+                                   channel=meta.get("channel", "meeting"), summary=r.content)
+        db.add(it)
+        db.flush()
+        detail["interaction_id"] = it.id
     db.commit()
-    audit(db, user, "recommendation_decision", "AdvisorRecommendation", rid, {"approved": body.approve}, request)
-    return {"approval_status": r.approval_status}
+    audit(db, user, "recommendation_decision", "AdvisorRecommendation", rid, detail, request)
+    return {"approval_status": r.approval_status, **({"interaction_id": detail["interaction_id"]} if "interaction_id" in detail else {})}
 
 
 # ------------------------------------------------------------------ knowledge base

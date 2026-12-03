@@ -1,7 +1,7 @@
 # Implementation Tracker
 
 _Last updated: 2026-12-03. Status key: ✅ done & tested · 🟡 built, partially verified · ⬜ pending._
-Test evidence: `pytest tests` → **41 passed** (backend, ML, rules, RBAC, governance, cross-module events). Frontend: `npm run build` passes (TypeScript clean, 21 routes). Manually exercised in browser: login, executive dashboard, Customer 360 (masked PII), compliance alerts.
+Test evidence: `pytest tests` → **47 passed** (also 47/47 on SQL Server via `scripts/validate_mssql.ps1`) (backend, ML, rules, RBAC, governance, cross-module events). Frontend: `npm run build` passes (TypeScript clean, 21 routes). Manually exercised in browser: login, executive dashboard, Customer 360 (masked PII), compliance alerts.
 
 ## Phase status
 | Phase | Scope | Status | Evidence / notes |
@@ -9,7 +9,7 @@ Test evidence: `pytest tests` → **41 passed** (backend, ML, rules, RBAC, gover
 | 1 | BRD, SRS, PRD, architecture | 🟡 | Written (concise baselines); need stakeholder validation against a real broker's policies |
 | 2 | DB design, auth, synthetic data | ✅ | 27 tables, FKs/indexes/constraints; SQL Server DDL generated from models (`database/migrations/001`) and **applied to SQL Server 2025 (LocalDB)**; JWT auth, lockout, RBAC (7 roles); synthetic generator |
 | 3 | Dormant Customer Activation AI | ✅ | Configurable dormancy, RFM, time-aware XGBoost + logistic baseline, SHAP-style contributions, CLV proxy, campaigns with holdout, incremental ROI. Tests prove no look-ahead |
-| 4 | AI Advisor Assistant | 🟡 | Customer 360, dormancy explanation, RAG over approved KB (TF-IDF), guardrails, draft + approval. **Meeting summaries and send integration pending** |
+| 4 | AI Advisor Assistant | 🟡 | Customer 360, dormancy explanation, RAG over approved KB (TF-IDF), guardrails, draft + approval, **meeting summaries** (extractive structure + rule scan of the notes, draft -> advisor edit/approve -> filed to the customer's interaction history; tested, mock LLM only). **Outbound send integration pending** |
 | 5 | AI Call Monitoring | 🟡 | Upload, STT (mock / Whisper), rules + LLM analysis, alerts, human review, retention delete. **Real audio only via Whisper key; diarisation not implemented for Whisper; not tested with real recordings/live LLM** |
 | 6 | Cross-module workflows | ✅ | Persisted event bus; call→interaction→draft; alert→notification; reactivation tracking. Tested |
 | 7 | Power BI | 🟡 | Star-schema views **created and reconciled on SQL Server 2025** (row counts, sums, no PII). DAX + model doc authored. **DAX not opened in Power BI Desktop; no .pbix** (PBI-2..3) |
@@ -27,7 +27,7 @@ Test evidence: `pytest tests` → **41 passed** (backend, ML, rules, RBAC, gover
 | ~~INF-1~~ | ✅ **Done 2026-12-03:** schema + views run on SQL Server 2025 Express (LocalDB); 41/41 tests pass; found and fixed 3 SQL Server-only defects (below). **Remaining:** Alembic, and a run on a full SQL Server edition/Azure SQL | Closed the main portability gap |
 | INF-2 | Celery/Redis for async call processing | Upload processes synchronously (fine for demo, not for volume) |
 | PBI-2..3 | Open DAX in Power BI Desktop and build .pbix; window-aware incremental-revenue measure (PBI-1, view validation, is done) | See `powerbi/README.md` |
-| ADV-1 | Meeting summary endpoint; outbound messaging integration (post-approval) | Approval is recorded but nothing is delivered |
+| ADV-1 | Outbound messaging integration (post-approval). *Meeting summaries are done (`POST /api/advisor/customer/{id}/meeting-summary`); not yet exercised with a live LLM or real advisor notes* | Approval is recorded but nothing is delivered |
 | ML-1 | Hyper-parameter search, calibration, uplift (causal) modelling | Current AUC is modest on synthetic data; see AI model doc |
 | QA-1 | Playwright E2E suite; accessibility audit | Only manual browser checks done |
 

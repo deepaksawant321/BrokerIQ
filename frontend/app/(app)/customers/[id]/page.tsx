@@ -54,7 +54,7 @@ export default function Customer360() {
             {p.segment && <li>RFM: <b>{p.segment.rfm}</b> (R{p.segment.r}/F{p.segment.f}/M{p.segment.m})</li>}</ul>
         </Card>
         <Card title="Interaction history" className="lg:col-span-2">
-          {p.interactions.length === 0 ? <State empty /> : <ul className="divide-y divide-slate-100 text-sm">{p.interactions.map((i: Row, k: number) => <li key={k} className="py-2"><span className="text-xs text-slate-500">{ts(i.at)} · {i.channel}</span><div>{i.summary}</div></li>)}</ul>}
+          {p.interactions.length === 0 ? <State empty /> : <ul className="divide-y divide-slate-100 text-sm">{p.interactions.map((i: Row, k: number) => <li key={k} className="py-2"><span className="text-xs text-slate-500">{ts(i.at)} · {i.channel}</span><div className="whitespace-pre-wrap">{i.summary}</div></li>)}</ul>}
         </Card>
         <Card title="Recent calls">{p.calls.length === 0 ? <State empty /> : <ul className="space-y-1 text-sm">{p.calls.map((x: Row) => <li key={x.id}><a className="text-teal-600 hover:underline" href={`/calls/${x.id}`}>Call #{x.id}</a> <Badge v={x.status} /></li>)}</ul>}</Card>
       </div>

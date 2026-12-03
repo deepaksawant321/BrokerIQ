@@ -1,17 +1,17 @@
 # Test Plan & Results
 
 ## Strategy
-Automated: pytest (API integration via FastAPI TestClient on an isolated SQLite DB seeded with 500 synthetic customers; pure-function ML/rules unit tests). Manual: browser checks of the running app. Not yet: load, security (pen test), accessibility, real-audio, live-LLM, SQL Server.
+Automated: pytest (API integration via FastAPI TestClient on an isolated SQLite DB seeded with 500 synthetic customers; pure-function ML/rules unit tests). Manual: browser checks of the running app. Not yet: load, security (pen test), accessibility, real-audio, live-LLM. (The suite also runs on SQL Server via `scripts/validate_mssql.ps1`.)
 
 ## Latest actual results (2026-12-03)
 | Suite | Result |
 |---|---|
-| `tests/test_platform.py` (auth, RBAC, RM scoping, PII masking, audit, user mgmt) | 7 passed |
+| `tests/test_platform.py` (auth, RBAC, RM scoping, PII masking, audit, user mgmt, dashboard trends) | 8 passed |
 | `tests/test_activation.py` (dormancy, RFM, leakage, temporal training, dormant list, campaigns, results labels) | 9 passed |
 | `tests/test_encryption.py` (raw-DB ciphertext for PII/transcripts/notes, encrypted recordings round-trip + deletion, context-swap, tamper, key rotation, prod key requirement, migrate/verify/rotate CLI, audit email masking) | 10 passed |
-| `tests/test_calls_advisor.py` (injection block, output filter, rules, human review, transcripts access, consent, events, RAG guardrails, drafts, dashboard labels, AI usage) | 15 passed |
-| **Total** | **41 passed, 0 failed** (~19 s) |
-| **Same 41 tests on SQL Server 2025 (LocalDB)** via `scripts/validate_mssql.ps1` | **41 passed** (after fixing 3 SQL Server-only defects, see tracker) |
+| `tests/test_calls_advisor.py` (injection block, output filter, rules, human review, transcripts access, consent, events, RAG guardrails, drafts, dashboard labels, AI usage, **meeting summaries**: verbatim extraction, rule scan, draft-until-approved, filed once, reject files nothing, access/validation/injection guards, no note text in the audit log) | 20 passed |
+| **Total** | **47 passed, 0 failed** (~19 s) |
+| **Same 47 tests on SQL Server 2025 (LocalDB)** via `scripts/validate_mssql.ps1` | **47 passed** (after fixing 3 SQL Server-only defects, see tracker) |
 | Reporting views vs source tables (SQL Server) | ✅ row counts and sums reconcile; no PII columns |
 | Frontend `npm run build` | ✅ compiled, TypeScript clean, 21 routes |
 | Manual browser | ✅ login → dashboard (real data + badges); ✅ Customer 360 (PII masked for Business Head); ✅ alerts page (all required fields) |
