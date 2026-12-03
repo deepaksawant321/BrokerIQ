@@ -5,7 +5,7 @@ predicted  model output (probabilities, expected values)
 simulated  derived from synthetic demo data (campaign financials while data_mode == synthetic_demo)
 """
 from fastapi import APIRouter, Depends
-from sqlalchemy import func
+from sqlalchemy import extract, func
 from sqlalchemy.orm import Session
 
 from .. import models as m
@@ -97,7 +97,10 @@ def executive(user=Depends(require("dashboard.view")), db: Session = Depends(get
 @router.get("/dashboard/trends")
 def trends(user=Depends(require("dashboard.view")), db: Session = Depends(get_db)):
     """Monthly brokerage (actual) and distinct active traders for the last 12 months."""
-    rows = db.query(func.strftime("%Y-%m", m.Transaction.traded_on) if db.bind.dialect.name == "sqlite"
-                    else func.format(m.Transaction.traded_on, "yyyy-MM"),
-                    func.sum(m.Transaction.brokerage), func.count(func.distinct(m.Transaction.customer_id))).group_by(1).order_by(1).all()
-    return [{"month": r[0], "brokerage": round(float(r[1]), 0), "active_traders": r[2], "kind": "actual"} for r in rows][-13:]
+    # extract() renders per dialect (strftime / DATEPART) with no bind parameters, so SELECT and GROUP BY match on SQL Server.
+    # (group_by(1) is rejected by SQLAlchemy 2.0, and FORMAT() would bind its pattern as two different parameters.)
+    yr, mo = extract("year", m.Transaction.traded_on), extract("month", m.Transaction.traded_on)
+    rows = (db.query(yr, mo, func.sum(m.Transaction.brokerage), func.count(func.distinct(m.Transaction.customer_id)))
+            .group_by(yr, mo).order_by(yr, mo).all())
+    return [{"month": f"{int(r[0]):04d}-{int(r[1]):02d}", "brokerage": round(float(r[2]), 0), "active_traders": r[3], "kind": "actual"}
+            for r in rows][-13:]

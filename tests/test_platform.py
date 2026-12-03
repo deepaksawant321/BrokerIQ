@@ -16,6 +16,17 @@ def test_rbac_viewer_cannot_see_customers_or_transcripts(client, H):
     assert client.get("/api/dashboard/executive", headers=H["viewer"]).status_code == 200
 
 
+def test_dashboard_trends_returns_ordered_monthly_actuals(client, H):
+    r = client.get("/api/dashboard/trends", headers=H["viewer"])
+    assert r.status_code == 200, r.text
+    rows = r.json()
+    assert rows, "seeded transactions should produce monthly rows"
+    months = [x["month"] for x in rows]
+    assert months == sorted(months) and len(set(months)) == len(months)
+    assert all(len(mo) == 7 and mo[4] == "-" for mo in months)
+    assert all(x["kind"] == "actual" and x["brokerage"] >= 0 and x["active_traders"] > 0 for x in rows)
+
+
 def test_rm_sees_only_own_book(client, H):
     r = client.get("/api/customers?limit=500", headers=H["rm"]).json()
     assert 0 < r["total"] < 500
