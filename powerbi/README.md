@@ -1,7 +1,7 @@
 # BrokerIQ Power BI model
 
 **Source:** SQL Server schema `rpt` (`database/views/002_reporting_star_schema.sql`). Import mode, daily refresh.
-**Status:** views + DAX authored; **not yet validated against a live SQL Server or opened in Power BI Desktop** (see tracker PBI-1..3).
+**Status:** views validated on SQL Server 2025 (created, row counts and sums reconciled to source, no PII); DAX authored but **not yet opened in Power BI Desktop** (tracker PBI-2..3).
 No `.pbix` is shipped - build it from this spec (≈30 min).
 
 ## Star schema

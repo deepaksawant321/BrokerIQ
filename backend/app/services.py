@@ -100,7 +100,7 @@ def process_call(db: Session, call: m.Call, audio: bytes, filename: str, user: m
 def detect_reactivations(db: Session) -> int:
     """Step 8: track post-contact activity. A treated target who traded after contact is 'reactivated'."""
     n = 0
-    targets = db.query(m.CampaignTarget).filter(m.CampaignTarget.is_control.is_(False),
+    targets = db.query(m.CampaignTarget).filter(m.CampaignTarget.is_control == False,  # noqa: E712 (`IS 0` is invalid T-SQL)
                                                 m.CampaignTarget.contacted_on.isnot(None),
                                                 m.CampaignTarget.status != "reactivated").all()
     for t in targets:

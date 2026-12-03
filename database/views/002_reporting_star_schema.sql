@@ -1,6 +1,6 @@
 -- BrokerIQ reporting star schema (T-SQL, SQL Server 2019+). Power BI connects to schema [rpt] ONLY.
--- NOTE: authored for SQL Server; the automated tests run on SQLite, so this file is NOT covered by tests yet
--- (tracked in docs/IMPLEMENTATION_TRACKER.md). PII (name/email/phone) is deliberately excluded from every view.
+-- Validated on SQL Server 2025 (scripts/validate_mssql.ps1): creates cleanly, reconciles to source tables.
+-- PII (name/email/phone) is deliberately excluded from every view.
 IF SCHEMA_ID('rpt') IS NULL EXEC('CREATE SCHEMA rpt');
 GO
 CREATE OR ALTER VIEW rpt.DimDate AS

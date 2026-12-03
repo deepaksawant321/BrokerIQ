@@ -26,4 +26,4 @@ Tests: `.venv\Scripts\python -m pytest tests -q`  → 31 passing.
 Copy `.env.example` → `.env`; set `LLM_PROVIDER` / `STT_PROVIDER` and keys. Keys in your shell environment are **not** used unless you opt in. Review privacy/vendor terms first.
 
 ## Honest status
-Built & tested: schema, auth/RBAC, Module A end-to-end, mock-mode B and C, cross-module events, UI, 31 tests. Not yet verified: SQL Server execution, Docker, Power BI Desktop, real audio, live LLM. Not yet built: encryption at rest, drift monitoring, async workers, message delivery. Details in `docs/`.
+Built & tested: schema, auth/RBAC, Module A end-to-end, mock-mode B and C, cross-module events, UI, 31 tests. Verified on SQL Server 2025 (LocalDB): schema, views, full test suite (`scriptsalidate_mssql.ps1`). Not yet verified: Docker, Power BI Desktop, real audio, live LLM. Not yet built: encryption at rest, drift monitoring, async workers, message delivery. Details in `docs/`.

@@ -3,7 +3,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 _tmp = tempfile.mkdtemp(prefix="brokeriq_test_")
-os.environ.update(DATABASE_URL=f"sqlite:///{Path(_tmp, 'test.db').as_posix()}", DEMO_PASSWORD="Test-Password-123!",
+# TEST_DATABASE_URL (e.g. SQL Server, see scripts/validate_mssql.ps1) must point at a FRESH database whose
+# schema was created from database/migrations; otherwise an isolated temp SQLite DB is used.
+_ext = os.environ.get("TEST_DATABASE_URL")
+os.environ.update(DATABASE_URL=_ext or f"sqlite:///{Path(_tmp, 'test.db').as_posix()}", DEMO_PASSWORD="Test-Password-123!",
                   DEMO_CRED_FILE=str(Path(_tmp, "cred.txt")), LLM_PROVIDER="mock", STT_PROVIDER="mock",
                   GEMINI_API_KEY="", OPENAI_API_KEY="", RECORDINGS_DIR=str(Path(_tmp, "rec")))
 sys.path[:0] = [str(ROOT / "backend")]
@@ -16,7 +19,7 @@ PW = "Test-Password-123!"
 
 @pytest.fixture(scope="session")
 def client():
-    sys.argv = ["seed", "--customers", "500", "--reset"]
+    sys.argv = ["seed", "--customers", "500"] + ([] if _ext else ["--reset"])
     from app import seed
     seed.main()
     from app.main import app

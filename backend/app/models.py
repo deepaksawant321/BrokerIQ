@@ -253,7 +253,7 @@ class ComplianceAlert(Base):
     explanation: Mapped[str] = mapped_column(Text)
     detection_source: Mapped[str] = mapped_column(String(20))  # rule|llm|rule+llm
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
-    validation_status: Mapped[str] = mapped_column(String(30), default="model_flag_unverified")
+    validation_status: Mapped[str] = mapped_column(String(60), default="model_flag_unverified")
     review_status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|confirmed|false_positive|escalated
     reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("Users.id"), nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

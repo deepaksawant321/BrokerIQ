@@ -401,7 +401,7 @@ CREATE TABLE [ComplianceAlerts] (
 	explanation TEXT NOT NULL, 
 	detection_source VARCHAR(20) NOT NULL, 
 	confidence FLOAT NULL, 
-	validation_status VARCHAR(30) NOT NULL, 
+	validation_status VARCHAR(60) NOT NULL, 
 	review_status VARCHAR(20) NOT NULL, 
 	reviewed_by INTEGER NULL, 
 	reviewed_at DATETIME NULL, 

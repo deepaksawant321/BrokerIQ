@@ -8,7 +8,12 @@ cd backend ; ..\.venv\Scripts\python -m app.seed --reset      # synthetic data; 
 cd ..\frontend ; npm install ; npm run dev                     # UI on http://localhost:3000
 ```
 Note: in dev the JWT secret is random per process, so restarting the API signs everyone out.
-## SQL Server (not yet validated end-to-end)
+## SQL Server (validated on SQL Server 2025 Express / LocalDB)
+One command re-runs the whole validation (creates a throwaway DB, applies scripts, runs 31 tests, checks views):
+```powershell
+powershell -File scriptsalidate_mssql.ps1
+```
+Manual steps:
 1. Create DB `BrokerIQ`; run `database/migrations/001_initial_schema.sql`, then `database/views/002_reporting_star_schema.sql`.
 2. `.env`: `DATABASE_URL=mssql+pyodbc://…?driver=ODBC+Driver+18+for+SQL+Server`, `JWT_SECRET=<random 48+ chars>`, `ENVIRONMENT=prod`.
 3. Seed demo data only in non-production.

@@ -3,7 +3,7 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 from .. import models as m
@@ -56,7 +56,9 @@ def dormant(status: str = "dormant", min_prob: float = 0.0, limit: int = 100, of
     if min_prob:
         q = q.filter(m.CustomerPrediction.reactivation_prob >= min_prob)
     total = q.count()
-    rows = q.order_by(m.CustomerPrediction.priority_score.desc().nullslast()).offset(offset).limit(min(limit, 500)).all()
+    # NULLS LAST is not valid T-SQL; this CASE sorts customers without a prediction last on every dialect.
+    rows = q.order_by(case((m.CustomerPrediction.priority_score.is_(None), 1), else_=0),
+                      m.CustomerPrediction.priority_score.desc()).offset(offset).limit(min(limit, 500)).all()
     items = []
     for c, s, p in rows:
         rec = recommend_campaign(s.rfm_segment, p.reactivation_prob if p else 0, c.pref_channel)
@@ -124,8 +126,10 @@ def create_campaign(body: CampaignIn, request: Request, user=Depends(require("ca
     q = (db.query(m.Customer.id)
          .join(m.CustomerSegment, (m.CustomerSegment.customer_id == m.Customer.id) & m.CustomerSegment.is_current)
          .join(m.CustomerPrediction, (m.CustomerPrediction.customer_id == m.Customer.id) & m.CustomerPrediction.is_current)
-         .filter(m.CustomerSegment.dormancy_status == "dormant", m.Customer.consent_marketing.is_(True),
-                 m.Customer.do_not_contact.is_(False), m.CustomerPrediction.reactivation_prob >= body.min_prob)
+         # `== True/False`, not `.is_()`: SQLAlchemy renders `IS 0` on SQL Server, which is invalid T-SQL.
+         .filter(m.CustomerSegment.dormancy_status == "dormant", m.Customer.consent_marketing == True,  # noqa: E712
+                 m.Customer.do_not_contact == False,  # noqa: E712
+                 m.CustomerPrediction.reactivation_prob >= body.min_prob)
          .order_by(m.CustomerPrediction.priority_score.desc()).limit(body.max_targets))
     cids = [r[0] for r in q]
     rnd = random.Random(c.id)
