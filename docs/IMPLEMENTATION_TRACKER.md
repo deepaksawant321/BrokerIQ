@@ -1,7 +1,7 @@
 # Implementation Tracker
 
 _Last updated: 2026-12-03. Status key: ✅ done & tested · 🟡 built, partially verified · ⬜ pending._
-Test evidence: `pytest tests` → **67 passed** (also 67/67 on SQL Server via `scripts/validate_mssql.ps1`) (backend, ML, rules, RBAC, governance, cross-module events). Frontend: `npm run build` passes (TypeScript clean, 21 routes). Manually exercised in browser: login, executive dashboard, Customer 360 (masked PII), compliance alerts.
+Test evidence: `pytest tests` → **74 passed** (also 74/74 on SQL Server via `scripts/validate_mssql.ps1`) (backend, ML, rules, RBAC, governance, cross-module events). Frontend: `npm run build` passes (TypeScript clean, 21 routes). Manually exercised in browser: login, executive dashboard, Customer 360 (masked PII), compliance alerts.
 
 ## Phase status
 | Phase | Scope | Status | Evidence / notes |
@@ -13,7 +13,7 @@ Test evidence: `pytest tests` → **67 passed** (also 67/67 on SQL Server via `s
 | 5 | AI Call Monitoring | 🟡 | Upload, STT (mock / Whisper), rules + LLM analysis, alerts, human review, retention delete. **Real audio only via Whisper key; diarisation not implemented for Whisper; not tested with real recordings/live LLM** |
 | 6 | Cross-module workflows | ✅ | Persisted event bus; call→interaction→draft; alert→notification; reactivation tracking. Tested |
 | 7 | Power BI | 🟡 | Star-schema views **created and reconciled on SQL Server 2025** (row counts, sums, no PII). DAX + model doc authored. **DAX not opened in Power BI Desktop; no .pbix** (PBI-2..3) |
-| 8 | Security, audit, governance | 🟡 | RBAC, row scoping for RMs, PII masking, **encryption at rest (fields + recordings)**, audit trail (attempted emails masked), prompt/output validation, usage+cost log. **Drift monitoring built; KMS/secrets manager pending** |
+| 8 | Security, audit, governance | 🟡 | RBAC, row scoping for RMs, PII masking, **encryption at rest (fields + recordings)**, audit trail (attempted emails masked), prompt/output validation, usage+cost log. **Drift monitoring built; secrets-manager seam built (`*_FILE`/`*_COMMAND`); KMS envelope encryption pending** |
 | 9 | E2E testing & deployment | 🟡 | Backend suite green; Dockerfiles + compose written, **Docker not available here → untested**; full suite also passes on real SQL Server via `scripts/validate_mssql.ps1`; no browser E2E suite |
 | 10 | Interview material | ✅ | `INTERVIEW_PRESENTATION.md` talk track + demo script |
 

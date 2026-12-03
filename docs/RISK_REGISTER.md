@@ -4,7 +4,7 @@
 | 1 | AI flag treated as a confirmed violation | M | H | Status model + mandatory human review + UI disclaimers | Compliance |
 | 2 | Model/LLM hallucinated evidence | M | H | Quote verification; flagged `NOT_FOUND`; rules are deterministic | AI lead |
 | 3 | Outreach to non-consented customers | L | H | Hard filters in campaign creation and draft generation; tested | Product |
-| 4 | Call recordings/transcripts leak | L | H | Least-privilege role, access audit, retention delete, **field + file encryption at rest** (key custody and KMS integration remain) | Security |
+| 4 | Call recordings/transcripts leak | L | H | Least-privilege role, access audit, retention delete, **field + file encryption at rest** (key custody: `_FILE`/`_COMMAND` secrets-manager sources built, untested against a real vault; KMS envelope encryption remains) | Security |
 | 5 | Customer PII sent to external LLM | M | H | Mock default, explicit opt-in, PII masking, pseudonymised context; DPA/vendor review required before live use | Security/Legal |
 | 6 | Over-claiming ROI | M | H | Holdout design; `simulated` labelling; no fabricated figures | PM |
 | 7 | Weak model value on real data | M | M | Baseline comparison, temporal validation, pilot before rollout | Data science |

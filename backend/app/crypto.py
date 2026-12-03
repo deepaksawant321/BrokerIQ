@@ -1,7 +1,8 @@
 """Encryption at rest: field-level (PII, transcripts, notes) and file-level (call recordings).
 
 * Algorithm: Fernet (AES-128-CBC + HMAC-SHA256, authenticated) from `cryptography`.
-* Keys: FIELD_ENCRYPTION_KEY = one or more comma-separated Fernet keys. The FIRST key encrypts; ALL keys
+* Keys come from FIELD_ENCRYPTION_KEY, or _FILE / _COMMAND for a secrets manager (see secret_source.py):
+  one or more comma-separated Fernet keys. The FIRST key encrypts; ALL keys
   decrypt, which gives zero-downtime rotation (add a new key at the front, run scripts/encrypt_data.py rotate,
   then drop the old key). Generate one with:  python -c "from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())"
 * dev only: if no key is configured a key file (.dev_field_key, git-ignored) is created so local data survives
@@ -22,6 +23,7 @@ from sqlalchemy import Text
 from sqlalchemy.dialects import mssql
 from sqlalchemy.types import TypeDecorator
 
+from . import secret_source
 from .config import ROOT, get_settings
 
 PREFIX = "enc:v1:"
@@ -35,9 +37,10 @@ class DecryptionError(Exception):
 
 def _load_keys() -> list[bytes]:
     s = get_settings()
-    raw = (s.field_encryption_key or "").strip()
+    raw, source = secret_source.resolve("FIELD_ENCRYPTION_KEY", s.field_encryption_key, s.field_encryption_key_file,
+                                        s.field_encryption_key_command)
     if raw:
-        return [k.strip().encode() for k in raw.split(",") if k.strip()]
+        return secret_source.validate_fernet_keys(raw)  # fail closed on a malformed key (never echoes it)
     if s.environment != "dev":
         raise RuntimeError("FIELD_ENCRYPTION_KEY must be set when ENVIRONMENT != dev")
     path = Path(os.environ.get("DEV_FIELD_KEY_FILE") or ROOT / ".dev_field_key")

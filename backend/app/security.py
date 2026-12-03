@@ -7,13 +7,26 @@ from datetime import datetime, timedelta
 
 import jwt
 
+from . import secret_source
 from .config import get_settings
 
 _s = get_settings()
 # Dev fallback only: random per-process secret (tokens die on restart). Production must set JWT_SECRET.
-_SECRET = _s.jwt_secret or secrets.token_urlsafe(48)
-if _s.environment != "dev" and not _s.jwt_secret:
-    raise RuntimeError("JWT_SECRET must be set when ENVIRONMENT != dev")
+MIN_PROD_SECRET_CHARS = 32
+
+
+def load_jwt_secret(s) -> str:
+    """JWT_SECRET, or JWT_SECRET_FILE / JWT_SECRET_COMMAND (secret_source.py). Non-dev: required and >= 32 chars."""
+    value, _ = secret_source.resolve("JWT_SECRET", s.jwt_secret, s.jwt_secret_file, s.jwt_secret_command)
+    if s.environment != "dev":
+        if not value:
+            raise RuntimeError("JWT_SECRET must be set when ENVIRONMENT != dev")
+        if len(value) < MIN_PROD_SECRET_CHARS:
+            raise RuntimeError(f"JWT secret is too short (need at least {MIN_PROD_SECRET_CHARS} characters)")
+    return value or secrets.token_urlsafe(48)
+
+
+_SECRET = load_jwt_secret(_s)
 
 
 def hash_password(pw: str) -> str:

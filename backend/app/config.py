@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     llm_provider: str = "mock"  # mock | auto | gemini | openai
     stt_provider: str = "mock"  # mock | auto | openai-whisper
     field_encryption_key: str = ""  # Fernet-style key for PII at rest (optional in dev)
+    # Alternative key/secret sources (set at most one per secret): see app/secret_source.py
+    field_encryption_key_file: str = ""
+    field_encryption_key_command: str = ""
+    jwt_secret_file: str = ""
+    jwt_secret_command: str = ""
 
     # Outbound messages (advisor-approved only). Default mock = nothing is delivered, attempts are logged as simulated.
     messaging_provider: str = "mock"  # mock | smtp
