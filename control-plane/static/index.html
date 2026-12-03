@@ -18,13 +18,22 @@ label{display:grid;gap:4px;font-size:12px;color:var(--mut)}.grid{display:grid;gr
 .pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;border:1px solid var(--line)}
 .ok{color:var(--ok);border-color:#b7e1d2}.bad{color:var(--bad);border-color:#f0c4c0}.warn{color:var(--warn);border-color:#f1d9a8}.mut{color:var(--mut)}
 .msg{margin-top:10px;padding:8px 10px;border-radius:6px;background:#eef3ff;word-break:break-all}.msg.err{background:#fdecea;color:var(--bad)}
-.actions{display:flex;gap:6px;flex-wrap:wrap}#login{max-width:340px;margin:12vh auto}.hidden{display:none}
+.actions{display:flex;gap:6px;flex-wrap:wrap}.actions select{width:auto}.card{overflow-x:auto}#login{max-width:340px;margin:12vh auto}.hidden{display:none}
 </style></head><body>
 <header><b>BrokerIQ control plane</b><span id="who"></span></header>
-<main id="login" class="card"><h2>Operator sign-in</h2>
- <div class="grid" style="grid-template-columns:1fr"><label>User<input id="u" autocomplete="username" value="operator"></label>
- <label>Password<input id="p" type="password" autocomplete="current-password"></label>
- <button class="primary" id="go">Sign in</button></div><div id="lmsg"></div></main>
+<main id="login" class="card"><h2 id="lt">Operator sign-in</h2>
+ <div id="s_pw" class="grid" style="grid-template-columns:1fr"><label>User<input id="u" autocomplete="username"></label>
+  <label>Password<input id="p" type="password" autocomplete="current-password"></label><button class="primary" id="go">Continue</button></div>
+ <div id="s_change" class="grid hidden" style="grid-template-columns:1fr"><p class="mut">Choose your own password (12+ characters). The temporary one stops working.</p>
+  <label>New password<input id="np" type="password" autocomplete="new-password"></label>
+  <label>Repeat new password<input id="np2" type="password" autocomplete="new-password"></label><button class="primary" id="go_change">Save password</button></div>
+ <div id="s_enrol" class="grid hidden" style="grid-template-columns:1fr"><p class="mut">Set up your authenticator app (Microsoft/Google Authenticator, 1Password, ...): add an account by <b>entering this key manually</b> (time-based, 6 digits), then type the code it shows.</p>
+  <label>Key<input id="secret" readonly></label><label>Or open the link on your phone<input id="otpuri" readonly></label>
+  <label>6-digit code<input id="c_enrol" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label><button class="primary" id="go_enrol">Turn on MFA and sign in</button></div>
+ <div id="s_mfa" class="grid hidden" style="grid-template-columns:1fr"><p class="mut">Enter the 6-digit code from your authenticator app, or one of your recovery codes.</p>
+  <label>Code<input id="c_mfa" autocomplete="one-time-code" maxlength="16"></label><button class="primary" id="go_mfa">Sign in</button></div>
+ <div id="s_codes" class="hidden"><p><b>Save your recovery codes now.</b> Each works once if you lose your phone. They are not shown again.</p><pre id="codes" style="background:#f2f4f7;padding:10px;border-radius:6px"></pre><button class="primary" id="go_codes">I have saved them</button></div>
+ <div id="lmsg"></div></main>
 <main id="app" class="hidden">
  <section class="card"><h2>Instances <button id="refresh" style="float:right">Refresh</button></h2>
   <table><thead><tr><th>Instance</th><th>Env</th><th>Database</th><th>Ports</th><th>Status</th><th>Actions</th></tr></thead>
@@ -36,7 +45,14 @@ label{display:grid;gap:4px;font-size:12px;color:var(--mut)}.grid{display:grid;gr
   <label>Environment<select id="n_env"><option>prod</option><option>staging</option></select></label></div>
   <label style="margin-top:10px">Database URL (optional: empty SQL Server database; blank = SQLite file in the instance folder)<input id="n_db" autocomplete="off" placeholder="mssql+pyodbc:///?odbc_connect=..."></label>
   <p><button class="primary" id="prov">Provision</button></p><div id="pmsg"></div></section>
+<section class="card hidden" id="opsCard"><h2>Operators <span class="mut" style="font-weight:400">(admin)</span></h2>
+  <table><thead><tr><th>User</th><th>Role</th><th>MFA</th><th>State</th><th>Actions</th></tr></thead><tbody id="ops"></tbody></table>
+  <div class="grid" style="margin-top:12px"><label>New username<input id="o_user" placeholder="priya"></label>
+  <label>Role<select id="o_role"><option>operator</option><option>viewer</option><option>admin</option></select></label>
+  <label>&nbsp;<button class="primary" id="o_add">Add operator</button></label></div><div id="omsg"></div></section>
+ <section class="card"><h2>My account</h2><div class="grid"><label>Current password<input id="cp_cur" type="password" autocomplete="current-password"></label>
+  <label>New password<input id="cp_new" type="password" autocomplete="new-password"></label><label>&nbsp;<button id="cp_go">Change password</button></label></div><div id="cmsg"></div></section>
  <section class="card"><h2>Operator audit log</h2>
-  <table><thead><tr><th>Time (UTC)</th><th>Who</th><th>Action</th><th>Instance</th><th>Result</th></tr></thead><tbody id="aud"></tbody></table></section>
+  <table><thead><tr><th>Time (UTC)</th><th>Who</th><th>Role</th><th>Action</th><th>Instance</th><th>Result</th></tr></thead><tbody id="aud"></tbody></table></section>
 </main>
 <script src="/static/app.js"></script></body></html>

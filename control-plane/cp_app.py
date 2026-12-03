@@ -1,16 +1,16 @@
 """BrokerIQ control plane: an operator console for the fleet of dedicated instances (provision, health, verify, upgrade,
-decommission). It is a SEPARATE service with its own operator login and audit log - it is not part of any customer's
-instance and customers never reach it. Run it on the operator's own network (default bind 127.0.0.1).
+decommission, operator accounts). It is a SEPARATE service with its own operator accounts and audit log - it is not part of
+any customer's instance and customers never reach it. Run it on the operator's own network (default bind 127.0.0.1).
 
 Security design
-* Own credentials: PBKDF2-SHA256 hash in instances/_control/admin.json; session = HMAC-signed httpOnly SameSite=Strict
-  cookie (30 min). Writes also need the custom header `X-CP-Request: 1` (no CORS is granted, so other sites cannot send it).
-* Login throttle: 5 failures per IP per 10 minutes -> 429.
-* Instance secrets (.env, database URLs, keys) are never returned by any endpoint or written to the audit log.
-  The first admin password of a NEW instance is returned once by the provision call (it is also in credentials.txt).
-* Every state-changing action is appended to instances/_control/audit.jsonl (who, what, which instance, result).
-* Destructive actions need explicit confirmation in the request body: upgrade -> confirm_backup, decommission -> typed slug.
-* This console starts no customer processes; "health" is a read-only probe of each instance's /api/health.
+* Named operator accounts (cp_auth.py), roles admin / operator / viewer. Sign-in is password -> (forced password change) ->
+  (first-time authenticator enrolment) -> TOTP or one-time recovery code. MFA is mandatory; nobody gets a session without it.
+* Session = HMAC-signed httpOnly SameSite=Strict cookie (30 min) carrying the account's `epoch`; deactivating, re-roling,
+  resetting a password or MFA bumps the epoch, so existing sessions die on their next request. Role is read from the DB each time.
+* Throttles: 5 failures per IP / 10 min (429) and 5 failures per account -> 15 min lock. Writes need `X-CP-Request: 1`.
+* Instance secrets (.env, database URLs, keys) are never returned or logged. A new instance's first admin password is shown once.
+* Every state-changing action is appended to instances/_control/audit.jsonl with the operator's username and role.
+* Destructive actions need explicit confirmation: upgrade -> confirm_backup, decommission -> typed slug (admin only).
 """
 import base64
 import hashlib
@@ -36,53 +36,39 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import instances as fleet  # noqa: E402
 import provision_instance as prov  # noqa: E402
+import cp_auth as auth  # noqa: E402
+from cp_auth import cp_dir  # noqa: E402
 
-PBKDF2_ITERS = 600_000
-SESSION_SECONDS = 30 * 60
+SESSION_SECONDS, PENDING_SECONDS = 30 * 60, 10 * 60
 LOGIN_LIMIT, LOGIN_WINDOW = 5, 600
 _fail: dict[str, list[float]] = {}
 _audit_lock = threading.Lock()
 _slug_locks: dict[str, threading.Lock] = {}
 
 
-def cp_dir() -> Path:
-    d = prov.instances_dir() / "_control"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+# ---------------------------------------------------------------- sessions
+_secret_cache: dict[str, str] = {}
 
 
-# ---------------------------------------------------------------- credentials
-def _hash(pw: str, salt: bytes, iters: int) -> str:
-    return hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, iters).hex()
+def _session_secret() -> str:
+    f = cp_dir() / "session.key"
+    key = str(f)
+    if key not in _secret_cache:
+        if not f.exists():
+            f.write_text(secrets.token_hex(32), encoding="utf-8")
+            prov._private(f)
+        _secret_cache[key] = f.read_text(encoding="utf-8").strip()
+    return _secret_cache[key]
 
 
-def init_admin(reset: bool = False) -> str | None:
-    """Create the operator login. Returns the generated password (shown once) or None if one already exists."""
-    f = cp_dir() / "admin.json"
-    if f.exists() and not reset:
-        return None
-    pw, salt = secrets.token_urlsafe(18), secrets.token_bytes(16)
-    f.write_text(json.dumps({"user": "operator", "salt": salt.hex(), "iters": PBKDF2_ITERS, "hash": _hash(pw, salt, PBKDF2_ITERS),
-                             "session_secret": secrets.token_hex(32)}), encoding="utf-8")
-    prov._private(f)
-    return pw
-
-
-def _admin() -> dict:
-    f = cp_dir() / "admin.json"
-    if not f.exists():
-        raise HTTPException(503, "Control plane is not initialised: run `python scripts/control_plane.py init`")
-    return json.loads(f.read_text(encoding="utf-8"))
-
-
-def _sign(payload: dict, secret: str) -> str:
+def _sign(payload: dict) -> str:
     body = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
-    return body + "." + hmac.new(secret.encode(), body.encode(), hashlib.sha256).hexdigest()
+    return body + "." + hmac.new(_session_secret().encode(), body.encode(), hashlib.sha256).hexdigest()
 
 
-def _unsign(token: str, secret: str) -> dict | None:
+def _unsign(token: str) -> dict | None:
     body, _, sig = token.partition(".")
-    if not hmac.compare_digest(sig, hmac.new(secret.encode(), body.encode(), hashlib.sha256).hexdigest()):
+    if not hmac.compare_digest(sig, hmac.new(_session_secret().encode(), body.encode(), hashlib.sha256).hexdigest()):
         return None
     try:
         p = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
@@ -91,19 +77,52 @@ def _unsign(token: str, secret: str) -> dict | None:
     return p if p.get("exp", 0) > time.time() else None
 
 
-def operator(request: Request) -> str:
-    tok = request.cookies.get("cp_session")
-    p = _unsign(tok, _admin()["session_secret"]) if tok else None
-    if not p:
+def _account(request: Request, kind: str):
+    """The live account row behind a signed cookie of the given kind, or 401. Revoked epochs and disabled accounts fail here."""
+    tok = request.cookies.get("cp_session" if kind == "session" else "cp_pending")
+    p = _unsign(tok) if tok else None
+    try:
+        row = auth.get(p["u"]) if p and p.get("k") == kind else None
+    except auth.AuthError as e:
+        raise HTTPException(503, str(e))
+    if not row or not row["active"] or row["epoch"] != p["ep"]:
         raise HTTPException(401, "Sign in required")
+    return row
+
+
+def operator(request: Request) -> dict:
+    row = _account(request, "session")
     if request.method not in ("GET", "HEAD") and request.headers.get("X-CP-Request") != "1":
         raise HTTPException(403, "Missing X-CP-Request header")
-    return p["u"]
+    return {"user": row["username"], "role": row["role"]}
+
+
+def need(*roles: str):
+    def dep(op: dict = Depends(operator)) -> dict:
+        if op["role"] not in roles:
+            raise HTTPException(403, f"Requires role: {' or '.join(roles)}")
+        return op
+    return dep
+
+
+def pending(request: Request):
+    if request.headers.get("X-CP-Request") != "1":
+        raise HTTPException(403, "Missing X-CP-Request header")
+    return _account(request, "pending")
+
+
+def _set_cookie(response: Response, name: str, payload: dict, seconds: int, path: str) -> None:
+    response.set_cookie(name, _sign({**payload, "exp": time.time() + seconds, "n": secrets.token_hex(4)}), max_age=seconds,
+                        httponly=True, samesite="strict", secure=os.environ.get("CP_SECURE_COOKIES") == "1", path=path)
 
 
 def audit(actor: str, action: str, slug: str | None, result: str, request: Request | None = None) -> None:
-    rec = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "actor": actor, "action": action, "instance": slug,
-           "result": result, "ip": request.client.host if request and request.client else None}
+    try:
+        row = auth.get(actor)
+    except auth.AuthError:
+        row = None
+    rec = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "actor": actor, "role": row["role"] if row else None,
+           "action": action, "instance": slug, "result": result, "ip": request.client.host if request and request.client else None}
     with _audit_lock, open(cp_dir() / "audit.jsonl", "a", encoding="utf-8") as fh:
         fh.write(json.dumps(rec) + "\n")
 
@@ -181,6 +200,34 @@ def script():
     return FileResponse(Path(__file__).parent / "static" / "app.js", media_type="text/javascript")
 
 
+def _ip(request: Request) -> str:
+    return request.client.host if request.client else "?"
+
+
+def _issue_session(response: Response, row) -> None:
+    response.delete_cookie("cp_pending", path="/cp")
+    _set_cookie(response, "cp_session", {"u": row["username"], "ep": auth.get(row["username"])["epoch"], "k": "session"},
+                SESSION_SECONDS, "/")
+
+
+def _issue_pending(response: Response, username: str) -> str:
+    row = auth.get(username)
+    _set_cookie(response, "cp_pending", {"u": username, "ep": row["epoch"], "k": "pending"}, PENDING_SECONDS, "/cp")
+    return auth.stage(row)
+
+
+def _check_ip_limit(request: Request) -> list[float]:
+    now = time.time()
+    recent = [t for t in _fail.get(_ip(request), []) if now - t < LOGIN_WINDOW]
+    if len(recent) >= LOGIN_LIMIT:
+        raise HTTPException(429, "Too many failed sign-ins from this address; try again later")
+    return recent
+
+
+def _fail_ip(request: Request, recent: list[float]) -> None:
+    _fail[_ip(request)] = recent + [time.time()]
+
+
 class LoginIn(BaseModel):
     user: str
     password: str
@@ -188,39 +235,191 @@ class LoginIn(BaseModel):
 
 @app.post("/cp/login")
 def login(body: LoginIn, request: Request, response: Response):
-    ip = request.client.host if request.client else "?"
-    now = time.time()
-    recent = [t for t in _fail.get(ip, []) if now - t < LOGIN_WINDOW]
-    if len(recent) >= LOGIN_LIMIT:
-        raise HTTPException(429, "Too many failed sign-ins; try again later")
-    a = _admin()
-    ok = hmac.compare_digest(body.user, a["user"]) & hmac.compare_digest(
-        _hash(body.password, bytes.fromhex(a["salt"]), a["iters"]), a["hash"])  # always hash: no user-enumeration timing
+    """Step 1 of 2+: password. Success gives a short-lived *pending* cookie and says what is still required
+    (change_password -> enrol -> mfa). No session exists until the second factor is accepted."""
+    recent = _check_ip_limit(request)
+    try:
+        row = auth.get(body.user)
+    except auth.AuthError as e:
+        raise HTTPException(503, str(e))
+    if auth.locked(row):
+        audit(body.user[:40], "login_blocked", None, "locked", request)
+        raise HTTPException(429, "Account temporarily locked after repeated failures; try again in 15 minutes")
+    ok = auth.verify_password(row, body.password) and bool(row and row["active"])
     if not ok:
-        _fail[ip] = recent + [now]
+        _fail_ip(request, recent)
+        if row:
+            auth.register_failure(row["username"])
         audit(body.user[:40], "login_failed", None, "denied", request)
         raise HTTPException(401, "Invalid credentials")
-    _fail.pop(ip, None)
-    tok = _sign({"u": a["user"], "exp": now + SESSION_SECONDS, "n": secrets.token_hex(4)}, a["session_secret"])
-    response.set_cookie("cp_session", tok, max_age=SESSION_SECONDS, httponly=True, samesite="strict",
-                        secure=os.environ.get("CP_SECURE_COOKIES") == "1", path="/")
-    audit(a["user"], "login", None, "ok", request)
-    return {"user": a["user"]}
+    _fail.pop(_ip(request), None)
+    return {"next": _issue_pending(response, row["username"])}
+
+
+class NewPasswordIn(BaseModel):
+    new_password: str
+
+
+@app.post("/cp/auth/password")
+def first_password(body: NewPasswordIn, request: Request, response: Response, row=Depends(pending)):
+    if auth.stage(row) != "change_password":
+        raise HTTPException(409, "No password change is required")
+    try:
+        auth.set_password(row["username"], body.new_password, must_change=False)
+    except auth.AuthError as e:
+        raise HTTPException(422, str(e))
+    audit(row["username"], "password_changed", None, "ok", request)
+    return {"next": _issue_pending(response, row["username"])}
+
+
+@app.post("/cp/auth/mfa/enrol")
+def enrol(row=Depends(pending)):
+    if auth.stage(row) != "enrol":
+        raise HTTPException(409, "Authenticator enrolment is not required")
+    secret = auth.start_enrolment(row["username"])
+    return {"secret": secret, "otpauth_uri": auth.otpauth_uri(row["username"], secret)}
+
+
+class CodeIn(BaseModel):
+    code: str = Field(max_length=32)
+
+
+@app.post("/cp/auth/mfa/verify")
+def mfa_verify(body: CodeIn, request: Request, response: Response, row=Depends(pending)):
+    recent = _check_ip_limit(request)
+    user, st = row["username"], auth.stage(row)
+    if st == "change_password":
+        raise HTTPException(409, "Change your password first")
+    if auth.locked(row):
+        raise HTTPException(429, "Account temporarily locked after repeated failures; try again in 15 minutes")
+    codes = None
+    if st == "enrol":
+        codes = auth.finish_enrolment(user, body.code)
+        ok = codes is not None
+    else:
+        kind = auth.check_second_factor(user, body.code)
+        ok = kind is not None
+        if kind == "recovery":
+            audit(user, "recovery_code_used", None, f"{auth.recovery_left(user)} left", request)
+    if not ok:
+        _fail_ip(request, recent)
+        auth.register_failure(user)
+        audit(user, "mfa_failed", None, "denied", request)
+        raise HTTPException(401, "That code was not accepted")
+    _fail.pop(_ip(request), None)
+    auth.register_success(user)
+    _issue_session(response, auth.get(user))
+    audit(user, "login", None, "ok", request)
+    live = auth.get(user)
+    out = {"user": user, "role": live["role"]}
+    if codes:
+        out["recovery_codes"] = codes
+        audit(user, "mfa_enrolled", None, "ok", request)
+    return out
 
 
 @app.post("/cp/logout")
-def logout(response: Response, who: str = Depends(operator)):
+def logout(response: Response, request: Request, op: dict = Depends(operator)):
     response.delete_cookie("cp_session", path="/")
+    audit(op["user"], "logout", None, "ok", request)
     return {"ok": True}
 
 
 @app.get("/cp/me")
-def me(who: str = Depends(operator)):
-    return {"user": who}
+def me(op: dict = Depends(operator)):
+    return {"user": op["user"], "role": op["role"]}
+
+
+class ChangePwIn(BaseModel):
+    current_password: str
+    new_password: str
+
+
+@app.post("/cp/me/password")
+def change_password(body: ChangePwIn, request: Request, response: Response, op: dict = Depends(operator)):
+    row = auth.get(op["user"])
+    if not auth.verify_password(row, body.current_password):
+        audit(op["user"], "password_change", None, "denied", request)
+        raise HTTPException(401, "Current password is wrong")
+    try:
+        auth.set_password(op["user"], body.new_password, must_change=False)
+    except auth.AuthError as e:
+        raise HTTPException(422, str(e))
+    response.delete_cookie("cp_session", path="/")  # every session of this account (this one too) is now revoked
+    audit(op["user"], "password_changed", None, "ok", request)
+    return {"ok": True, "note": "All your sessions were signed out; sign in again."}
+
+
+# ---------------------------------------------------------------- operator administration (admin only)
+@app.get("/cp/operators")
+def operators(op: dict = Depends(need("admin"))):
+    return auth.list_all()
+
+
+class NewOperatorIn(BaseModel):
+    username: str
+    role: str
+
+
+@app.post("/cp/operators", status_code=201)
+def add_operator(body: NewOperatorIn, request: Request, op: dict = Depends(need("admin"))):
+    try:
+        pw = auth.create(body.username, body.role, op["user"])
+    except auth.AuthError as e:
+        raise HTTPException(409 if "exists" in str(e) else 422, str(e))
+    audit(op["user"], "operator_created", body.username, f"role={body.role}", request)
+    return {"username": body.username, "role": body.role, "temporary_password": pw,
+            "note": "Shown once. They must change it and enrol an authenticator at first sign-in."}
+
+
+class PatchOperatorIn(BaseModel):
+    role: str | None = None
+    active: bool | None = None
+
+
+def _target(username: str, op: dict):
+    row = auth.get(username) if auth.USERNAME.match(username) else None
+    if not row:
+        raise HTTPException(404, "No such operator")
+    return row
+
+
+@app.patch("/cp/operators/{username}")
+def patch_operator(username: str, body: PatchOperatorIn, request: Request, op: dict = Depends(need("admin"))):
+    row = _target(username, op)
+    if username == op["user"]:
+        raise HTTPException(409, "You cannot change your own role or active state")
+    loses_admin = row["role"] == "admin" and row["active"] and (body.role not in (None, "admin") or body.active is False)
+    if loses_admin and auth.active_admins() <= 1:
+        raise HTTPException(409, "This is the last active admin")
+    try:
+        auth.update(username, body.role, body.active)
+    except auth.AuthError as e:
+        raise HTTPException(422, str(e))
+    audit(op["user"], "operator_updated", username, json.dumps(body.model_dump(exclude_none=True)), request)
+    return {"ok": True}
+
+
+@app.post("/cp/operators/{username}/reset-password")
+def reset_pw(username: str, request: Request, op: dict = Depends(need("admin"))):
+    _target(username, op)
+    pw = auth.reset_password(username)
+    audit(op["user"], "operator_password_reset", username, "ok", request)
+    return {"temporary_password": pw, "note": "Shown once. Their sessions were signed out and they must choose a new password."}
+
+
+@app.post("/cp/operators/{username}/reset-mfa")
+def reset_mfa(username: str, request: Request, op: dict = Depends(need("admin"))):
+    _target(username, op)
+    if username == op["user"]:
+        raise HTTPException(409, "Ask another admin to reset your authenticator")
+    auth.reset_mfa(username)
+    audit(op["user"], "operator_mfa_reset", username, "ok", request)
+    return {"ok": True, "note": "Their sessions were signed out; they enrol a new authenticator at next sign-in."}
 
 
 @app.get("/cp/instances")
-def list_instances(who: str = Depends(operator)):
+def list_instances(op: dict = Depends(operator)):
     metas = [fleet.load(s)[0] for s in fleet.slugs(None)]
     with ThreadPoolExecutor(max_workers=8) as ex:
         healths = list(ex.map(_probe, metas))
@@ -228,16 +427,16 @@ def list_instances(who: str = Depends(operator)):
 
 
 @app.get("/cp/instances/{slug}")
-def one(slug: str, who: str = Depends(operator)):
+def one(slug: str, op: dict = Depends(operator)):
     m = _meta(slug)
     return _public(m, _probe(m))
 
 
 @app.post("/cp/instances/{slug}/verify")
-def verify(slug: str, request: Request, who: str = Depends(operator)):
+def verify(slug: str, request: Request, op: dict = Depends(need("admin", "operator"))):
     _meta(slug)
     ok, msg = _run(slug, "verify", 60)
-    audit(who, "verify", slug, "ok" if ok else "failed", request)
+    audit(op["user"], "verify", slug, "ok" if ok else "failed", request)
     return {"ok": ok, "message": msg}
 
 
@@ -250,7 +449,7 @@ class ProvisionIn(BaseModel):
 
 
 @app.post("/cp/instances", status_code=201)
-def provision(body: ProvisionIn, request: Request, who: str = Depends(operator)):
+def provision(body: ProvisionIn, request: Request, op: dict = Depends(need("admin", "operator"))):
     if not prov.SLUG.match(body.slug):
         raise HTTPException(422, "slug must be 3-32 chars: lowercase letters, digits and '-', starting with a letter")
     if body.database_url and not body.database_url.startswith(("mssql+pyodbc:", "sqlite:")):
@@ -259,10 +458,10 @@ def provision(body: ProvisionIn, request: Request, who: str = Depends(operator))
         try:
             d = prov.provision(body.slug, body.name, body.admin_email, body.database_url, body.environment)
         except SystemExit as e:  # provisioning reports user-facing problems this way
-            audit(who, "provision", body.slug, "failed", request)
+            audit(op["user"], "provision", body.slug, "failed", request)
             raise HTTPException(409, str(e).replace(str(prov.instances_dir()), "<instances>"))
     pw = [l.split(": ", 1)[1] for l in (d / "credentials.txt").read_text(encoding="utf-8").splitlines() if l.startswith("password")][0]
-    audit(who, "provision", body.slug, "ok", request)
+    audit(op["user"], "provision", body.slug, "ok", request)
     return {**_public(fleet.load(body.slug)[0]), "first_admin_email": body.admin_email, "first_admin_password": pw,
             "note": "Shown once here; also stored in the instance's credentials.txt. Rotate it after first sign-in."}
 
@@ -272,7 +471,7 @@ class UpgradeIn(BaseModel):
 
 
 @app.post("/cp/instances/{slug}/upgrade")
-def upgrade(slug: str, body: UpgradeIn, request: Request, who: str = Depends(operator)):
+def upgrade(slug: str, body: UpgradeIn, request: Request, op: dict = Depends(need("admin", "operator"))):
     _meta(slug)
     if not body.confirm_backup:
         raise HTTPException(422, "Confirm that a backup of this instance's database exists (confirm_backup: true)")
@@ -282,7 +481,7 @@ def upgrade(slug: str, body: UpgradeIn, request: Request, who: str = Depends(ope
         ok, msg = _run(slug, "upgrade", 300)
     finally:
         _lock(slug).release()
-    audit(who, "upgrade", slug, "ok" if ok else "failed", request)
+    audit(op["user"], "upgrade", slug, "ok" if ok else "failed", request)
     return {"ok": ok, "message": msg}
 
 
@@ -291,7 +490,7 @@ class DecommIn(BaseModel):
 
 
 @app.post("/cp/instances/{slug}/decommission")
-def decommission(slug: str, body: DecommIn, request: Request, who: str = Depends(operator)):
+def decommission(slug: str, body: DecommIn, request: Request, op: dict = Depends(need("admin"))):
     meta = _meta(slug)
     if body.confirm_slug != slug:
         raise HTTPException(422, "Type the instance slug to confirm")
@@ -301,13 +500,13 @@ def decommission(slug: str, body: DecommIn, request: Request, who: str = Depends
         dest = prov.instances_dir() / "_archived" / f"{slug}-{datetime.now(timezone.utc):%Y%m%dT%H%M%S}"
         dest.parent.mkdir(exist_ok=True)
         shutil.move(str(prov.instances_dir() / slug), str(dest))
-    audit(who, "decommission", slug, "archived", request)
+    audit(op["user"], "decommission", slug, "archived", request)
     return {"ok": True, "archived_to": f"_archived/{dest.name}",
             "note": "Moved aside, NOT deleted: the database, recordings and keys still exist. Delete them per your retention policy."}
 
 
 @app.get("/cp/audit")
-def audit_log(limit: int = 100, who: str = Depends(operator)):
+def audit_log(limit: int = 100, op: dict = Depends(operator)):
     f = cp_dir() / "audit.jsonl"
     lines = f.read_text(encoding="utf-8").splitlines()[-max(1, min(limit, 500)):] if f.exists() else []
     return [json.loads(l) for l in reversed(lines)]

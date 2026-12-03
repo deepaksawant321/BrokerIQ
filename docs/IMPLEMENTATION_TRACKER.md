@@ -1,7 +1,7 @@
 # Implementation Tracker
 
 _Last updated: 2026-12-03. Status key: ✅ done & tested · 🟡 built, partially verified · ⬜ pending._
-Test evidence: `pytest tests` → **110 passed** (also 101/101 before the control plane was added on SQL Server via `scripts/validate_mssql.ps1`) (backend, ML, rules, RBAC, governance, cross-module events). Frontend: `npm run build` passes (TypeScript clean, 21 routes). Manually exercised in browser: login, executive dashboard, Customer 360 (masked PII), compliance alerts.
+Test evidence: `pytest tests` → **122 passed** (also 101/101 before the control plane was added on SQL Server via `scripts/validate_mssql.ps1`) (backend, ML, rules, RBAC, governance, cross-module events). Frontend: `npm run build` passes (TypeScript clean, 21 routes). Manually exercised in browser: login, executive dashboard, Customer 360 (masked PII), compliance alerts.
 
 ## Phase status
 | Phase | Scope | Status | Evidence / notes |
