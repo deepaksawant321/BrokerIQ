@@ -11,6 +11,7 @@ from .. import models as m
 from ..config import get_settings
 from ..core import audit, ensure_customer_access, publish, require
 from ..db import get_db
+from ..crypto import write_recording
 from ..security import mask_text
 from .. import services
 
@@ -34,9 +35,8 @@ async def upload_call(request: Request, customer_id: int = Form(...), advisor_id
     if not db.get(m.Customer, customer_id) or not db.get(m.Advisor, advisor_id):
         raise HTTPException(404, "Customer or advisor not found")
     os.makedirs(S.recordings_dir, exist_ok=True)
-    path = os.path.join(S.recordings_dir, f"{uuid.uuid4().hex}{ext}")  # server-generated name: no path traversal
-    with open(path, "wb") as fh:
-        fh.write(data)
+    path = os.path.join(S.recordings_dir, f"{uuid.uuid4().hex}{ext}.enc")  # server-generated name: no path traversal
+    write_recording(path, data)  # encrypted at rest; plaintext audio is never written to disk
     call = m.Call(customer_id=customer_id, advisor_id=advisor_id, audio_path=path, consent_verified=consent_verified)
     db.add(call)
     db.commit()

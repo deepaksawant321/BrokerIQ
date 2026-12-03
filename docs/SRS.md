@@ -19,6 +19,7 @@
 | FR-X1 | Modules integrate through persisted events | `test_cross_module_event_chain` |
 | FR-P1 | 7 roles, permission map, RM book scoping | `test_rbac_*`, `test_rm_sees_only_own_book` |
 | FR-P2 | PII masked by role; transcript access audited | `test_pii_masked_*`, `test_transcripts_restricted_*` |
+| FR-P5 | PII, transcripts, notes and recordings encrypted at rest; key required outside dev; rotation supported | `tests/test_encryption.py` |
 | FR-P3 | Dashboard metrics tagged actual/predicted/simulated | `test_dashboard_labels_every_metric_kind` |
 | FR-P4 | AI usage/cost logged; mock clearly labelled | `test_ai_usage_tracked_and_mock_labelled` |
 

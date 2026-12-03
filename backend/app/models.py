@@ -7,6 +7,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from .crypto import EncryptedJSON, EncryptedText
 from .db import Base
 
 
@@ -63,9 +64,9 @@ class Customer(Base):
     __tablename__ = "Customers"
     id: Mapped[int] = mapped_column(primary_key=True)
     client_code: Mapped[str] = mapped_column(String(20), unique=True)
-    full_name: Mapped[str] = mapped_column(String(150))  # synthetic; PII, masked for non-privileged roles
-    email: Mapped[str] = mapped_column(String(255))
-    phone: Mapped[str] = mapped_column(String(30))
+    full_name: Mapped[str] = mapped_column(EncryptedText("customer.full_name"))  # PII: encrypted at rest, masked by role
+    email: Mapped[str] = mapped_column(EncryptedText("customer.email"))
+    phone: Mapped[str] = mapped_column(EncryptedText("customer.phone"))
     city: Mapped[str] = mapped_column(String(80))
     age_band: Mapped[str] = mapped_column(String(10))
     onboarded_on: Mapped[date] = mapped_column(Date)
@@ -208,7 +209,7 @@ class CallTranscript(Base):
     call_id: Mapped[int] = mapped_column(ForeignKey("Calls.id"), unique=True)
     provider: Mapped[str] = mapped_column(String(40))
     is_mock: Mapped[bool] = mapped_column(Boolean, default=False)
-    segments: Mapped[list] = mapped_column(JSON)  # [{idx, speaker, start, text}]
+    segments: Mapped[list] = mapped_column(EncryptedJSON("transcript.segments"))  # encrypted: [{idx, speaker, start, text}]
     language: Mapped[str] = mapped_column(String(10), default="en")
 
 
@@ -217,7 +218,7 @@ class CallAnalysis(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     call_id: Mapped[int] = mapped_column(ForeignKey("Calls.id"), unique=True)
     model_version_id: Mapped[int] = mapped_column(ForeignKey("AIModelVersions.id"))
-    summary: Mapped[str] = mapped_column(Text)
+    summary: Mapped[str] = mapped_column(EncryptedText("analysis.summary"))
     sentiment: Mapped[str] = mapped_column(String(20))
     quality_score: Mapped[float] = mapped_column(Float)
     overall_risk: Mapped[str] = mapped_column(String(20))
@@ -247,7 +248,7 @@ class ComplianceAlert(Base):
     rule_id: Mapped[int | None] = mapped_column(ForeignKey("ComplianceRules.id"), nullable=True)
     detected_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     call_timestamp_sec: Mapped[float] = mapped_column(Float, default=0)
-    excerpt: Mapped[str] = mapped_column(Text)
+    excerpt: Mapped[str] = mapped_column(EncryptedText("alert.excerpt"))
     risk_category: Mapped[str] = mapped_column(String(40))
     severity: Mapped[str] = mapped_column(String(10))
     explanation: Mapped[str] = mapped_column(Text)
@@ -257,7 +258,7 @@ class ComplianceAlert(Base):
     review_status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|confirmed|false_positive|escalated
     reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("Users.id"), nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    reviewer_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewer_notes: Mapped[str | None] = mapped_column(EncryptedText("alert.notes"), nullable=True)
     __table_args__ = (Index("ix_alert_review", "review_status", "severity"),)
 
 
@@ -268,7 +269,7 @@ class AdvisorRecommendation(Base):
     customer_id: Mapped[int] = mapped_column(ForeignKey("Customers.id"), index=True)
     advisor_id: Mapped[int | None] = mapped_column(ForeignKey("Advisors.id"), nullable=True)
     kind: Mapped[str] = mapped_column(String(30))  # engagement|follow_up_draft|call_summary|meeting_summary|query_answer
-    content: Mapped[str] = mapped_column(Text)
+    content: Mapped[str] = mapped_column(EncryptedText("recommendation.content"))
     sources: Mapped[list] = mapped_column(JSON, default=list)
     is_mock: Mapped[bool] = mapped_column(Boolean, default=False)
     approval_status: Mapped[str] = mapped_column(String(20), default="draft")  # draft|approved|rejected|sent
@@ -284,7 +285,7 @@ class CustomerInteraction(Base):
     call_id: Mapped[int | None] = mapped_column(ForeignKey("Calls.id"), nullable=True)
     occurred_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     channel: Mapped[str] = mapped_column(String(20))
-    summary: Mapped[str] = mapped_column(Text)
+    summary: Mapped[str] = mapped_column(EncryptedText("interaction.summary"))
 
 
 class KnowledgeDocument(Base):

@@ -22,7 +22,10 @@ CHANNEL_PLAYBOOK = {
 def load_frames(db, m):
     """Load shared tables into DataFrames."""
     q = db.get_bind()
-    cust = pd.read_sql(db.query(m.Customer).statement, q).rename(columns={"id": "customer_id"})
+    # Data minimisation: select only the non-PII columns the models need (name/email/phone stay encrypted & unread).
+    C = m.Customer
+    cust = pd.read_sql(db.query(C.id, C.onboarded_on, C.risk_profile, C.age_band, C.consent_marketing, C.do_not_contact).statement,
+                       q).rename(columns={"id": "customer_id"})
     cust["onboarded_on"] = pd.to_datetime(cust.onboarded_on)
     txns = pd.read_sql(db.query(m.Transaction).statement, q)
     txns["traded_on"] = pd.to_datetime(txns.traded_on)

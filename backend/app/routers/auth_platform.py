@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .. import models as m
 from ..core import ALL_ROLES, PERMISSIONS, audit, current_user, require
 from ..db import get_db
-from ..security import create_token, hash_password, verify_password
+from ..security import create_token, hash_password, mask_email, verify_password
 
 router = APIRouter()
 
@@ -30,7 +30,7 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
                 u.locked_until = datetime.utcnow() + timedelta(minutes=15)
                 u.failed_logins = 0
             db.commit()
-        audit(db, u, "login_failed", "User", u.id if u else None, {"email": body.email}, request)
+        audit(db, u, "login_failed", "User", u.id if u else None, {"email": mask_email(body.email)}, request)
         raise HTTPException(401, "Invalid credentials")
     u.failed_logins = 0
     db.commit()

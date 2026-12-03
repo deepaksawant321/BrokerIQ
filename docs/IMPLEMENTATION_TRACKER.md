@@ -1,7 +1,7 @@
 # Implementation Tracker
 
 _Last updated: 2026-12-03. Status key: ✅ done & tested · 🟡 built, partially verified · ⬜ pending._
-Test evidence: `pytest tests` → **31 passed** (backend, ML, rules, RBAC, governance, cross-module events). Frontend: `npm run build` passes (TypeScript clean, 21 routes). Manually exercised in browser: login, executive dashboard, Customer 360 (masked PII), compliance alerts.
+Test evidence: `pytest tests` → **41 passed** (backend, ML, rules, RBAC, governance, cross-module events). Frontend: `npm run build` passes (TypeScript clean, 21 routes). Manually exercised in browser: login, executive dashboard, Customer 360 (masked PII), compliance alerts.
 
 ## Phase status
 | Phase | Scope | Status | Evidence / notes |
@@ -13,23 +13,29 @@ Test evidence: `pytest tests` → **31 passed** (backend, ML, rules, RBAC, gover
 | 5 | AI Call Monitoring | 🟡 | Upload, STT (mock / Whisper), rules + LLM analysis, alerts, human review, retention delete. **Real audio only via Whisper key; diarisation not implemented for Whisper; not tested with real recordings/live LLM** |
 | 6 | Cross-module workflows | ✅ | Persisted event bus; call→interaction→draft; alert→notification; reactivation tracking. Tested |
 | 7 | Power BI | 🟡 | Star-schema views **created and reconciled on SQL Server 2025** (row counts, sums, no PII). DAX + model doc authored. **DAX not opened in Power BI Desktop; no .pbix** (PBI-2..3) |
-| 8 | Security, audit, governance | 🟡 | RBAC, row scoping for RMs, PII masking, audit trail, prompt/output validation, usage+cost log. **Encryption at rest, drift monitoring, secrets manager pending** |
+| 8 | Security, audit, governance | 🟡 | RBAC, row scoping for RMs, PII masking, **encryption at rest (fields + recordings)**, audit trail (attempted emails masked), prompt/output validation, usage+cost log. **Drift monitoring, KMS/secrets manager pending** |
 | 9 | E2E testing & deployment | 🟡 | Backend suite green; Dockerfiles + compose written, **Docker not available here → untested**; full suite also passes on real SQL Server via `scripts/validate_mssql.ps1`; no browser E2E suite |
 | 10 | Interview material | ✅ | `INTERVIEW_PRESENTATION.md` talk track + demo script |
 
 ## Pending work (ranked)
 | ID | Item | Why it matters |
 |---|---|---|
-| SEC-1 | Field-level encryption for PII and recordings at rest (`FIELD_ENCRYPTION_KEY` is reserved, unused) | Spec requires encryption; currently relies on disk/DB-level controls |
+| ~~SEC-1~~ | ✅ **Done 2026-12-03:** Fernet field encryption (customer name/email/phone, transcripts, call summaries, alert excerpts + reviewer notes, interaction summaries, advisor drafts) and encrypted recordings (`BIQ1` files); key rotation; migrate/verify/rotate CLI; 10 tests incl. raw-DB inspection, tamper and context-swap detection. Verified on SQLite and SQL Server. **Remaining:** staff (`Users`) email/name are plaintext (login needs a searchable email → needs an HMAC blind index); `city`/`age_band` are quasi-identifiers left clear; no KMS/HSM integration (key from env/file); no automatic retention purge job | Closes the encryption requirement for customer data |
 | SEC-2 | Move JWT to httpOnly cookie via BFF; add refresh tokens; rate-limit login per IP | Token currently in `sessionStorage` (demo-grade) |
 | AIG-1 | Labelled evaluation set for the call-compliance rules/LLM (precision/recall) | No accuracy claim can be made for Module B today — none is made |
 | AIG-2 | Drift monitoring (PSI on features, score distribution) + scheduled retrain | Spec item; only model registry + metrics exist |
-| ~~INF-1~~ | ✅ **Done 2026-12-03:** schema + views run on SQL Server 2025 Express (LocalDB); 31/31 tests pass; found and fixed 3 SQL Server-only defects (below). **Remaining:** Alembic, and a run on a full SQL Server edition/Azure SQL | Closed the main portability gap |
+| ~~INF-1~~ | ✅ **Done 2026-12-03:** schema + views run on SQL Server 2025 Express (LocalDB); 41/41 tests pass; found and fixed 3 SQL Server-only defects (below). **Remaining:** Alembic, and a run on a full SQL Server edition/Azure SQL | Closed the main portability gap |
 | INF-2 | Celery/Redis for async call processing | Upload processes synchronously (fine for demo, not for volume) |
 | PBI-2..3 | Open DAX in Power BI Desktop and build .pbix; window-aware incremental-revenue measure (PBI-1, view validation, is done) | See `powerbi/README.md` |
 | ADV-1 | Meeting summary endpoint; outbound messaging integration (post-approval) | Approval is recorded but nothing is delivered |
 | ML-1 | Hyper-parameter search, calibration, uplift (causal) modelling | Current AUC is modest on synthetic data; see AI model doc |
 | QA-1 | Playwright E2E suite; accessibility audit | Only manual browser checks done |
+
+## Encryption at rest (2026-12-03)
+Design: `backend/app/crypto.py` — Fernet (AES-128-CBC + HMAC-SHA256, authenticated); `EncryptedText`/`EncryptedJSON` column types encrypt on write and decrypt on read transparently; per-column context label is sealed inside the ciphertext so values copied between columns fail to decrypt; `MultiFernet` gives rotation. Recordings are written only as encrypted files. The activation pipeline selects only non-PII customer columns (data minimisation). Encrypted columns are not searchable in SQL (customer search uses the plaintext pseudonymous `client_code`).
+Evidence: raw-table inspection on SQLite and SQL Server shows only `enc:v1:` values and 0 plaintext emails; on-disk recording contains no plaintext bytes and round-trips; tampering and wrong-key reads raise `DecryptionError`; production refuses to start without a key.
+Threat model: protects against database/backup/file-share exposure; does **not** protect against a compromised app server or key holder, and complements (not replaces) TDE and disk encryption.
+Found during this work: a LocalDB orphan process after a stop/start cycle blocked connections; fixed by terminating the stale `sqlservr` and restarting. Also: encrypted columns now emit `VARCHAR(max)` on SQL Server instead of deprecated `TEXT`.
 
 ## SQL Server validation (2026-12-03)
 Target: Microsoft SQL Server 2025 Express (LocalDB), ODBC Driver 18, `scripts/validate_mssql.ps1` (drops/recreates a throwaway DB, applies migration + views, runs the whole suite against it, then queries every view).

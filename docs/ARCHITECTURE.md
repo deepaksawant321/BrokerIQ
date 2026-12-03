@@ -19,7 +19,8 @@
 3. **Governed AI.** One `LLMClient` for every model call: injection screening → PII masking → provider (Gemini/OpenAI/**mock**) → prohibited-claim output filter → usage/cost log. Every output carries `is_mock`. Live providers are opt-in (`LLM_PROVIDER`).
 4. **Humans decide.** Alerts start `pending` with `validation_status=…unverified/pending_human_review`; only a Compliance Officer can confirm or mark false positive. Advisor drafts need approval. Unapproved rules and KB documents never fire / are never retrieved.
 5. **Honest numbers.** Dashboard values are tagged `actual | predicted | simulated`; synthetic mode forces campaign financials to `simulated`.
-6. **Least privilege.** Permission map in `core.py`; transcripts limited to Compliance/Super Admin; RMs scoped to their own book; contact data masked unless the role needs it; BI views exclude PII and transcript text.
+6. **Encrypted at rest.** `crypto.py` encrypts PII/transcript/notes columns and recordings (Fernet, rotation via MultiFernet); the DB and backups only ever hold ciphertext.
+7. **Least privilege.** Permission map in `core.py`; transcripts limited to Compliance/Super Admin; RMs scoped to their own book; contact data masked unless the role needs it; BI views exclude PII and transcript text.
 
 ## Module A data flow
 transactions + activity → RFM + dormancy status → features (≤ snapshot date) → XGBoost → probability + contributions → CLV proxy → priority → campaign targets (consent-filtered, holdout) → post-contact transactions → incremental brokerage / ROI.

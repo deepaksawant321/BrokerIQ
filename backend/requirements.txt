@@ -4,6 +4,7 @@ sqlalchemy>=2.0
 pydantic>=2.7
 pydantic-settings>=2.3
 pyjwt>=2.8
+cryptography>=43
 python-multipart>=0.0.9
 pandas>=2.2
 numpy>=1.26

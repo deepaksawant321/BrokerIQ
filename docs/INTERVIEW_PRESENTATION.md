@@ -25,4 +25,4 @@
 * *"Why mock mode?"* → Reproducible demo, zero data egress, CI-safe; live is explicit opt-in after privacy review.
 
 ## 5. Timeline/effort framing
-Phases 1–10 in the tracker with status and evidence; 31 automated tests green; open items ranked by risk.
+Phases 1–10 in the tracker with status and evidence; 41 automated tests green; open items ranked by risk.

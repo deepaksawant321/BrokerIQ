@@ -8,9 +8,10 @@ Automated: pytest (API integration via FastAPI TestClient on an isolated SQLite 
 |---|---|
 | `tests/test_platform.py` (auth, RBAC, RM scoping, PII masking, audit, user mgmt) | 7 passed |
 | `tests/test_activation.py` (dormancy, RFM, leakage, temporal training, dormant list, campaigns, results labels) | 9 passed |
+| `tests/test_encryption.py` (raw-DB ciphertext for PII/transcripts/notes, encrypted recordings round-trip + deletion, context-swap, tamper, key rotation, prod key requirement, migrate/verify/rotate CLI, audit email masking) | 10 passed |
 | `tests/test_calls_advisor.py` (injection block, output filter, rules, human review, transcripts access, consent, events, RAG guardrails, drafts, dashboard labels, AI usage) | 15 passed |
-| **Total** | **31 passed, 0 failed** (~19 s) |
-| **Same 31 tests on SQL Server 2025 (LocalDB)** via `scripts/validate_mssql.ps1` | **31 passed** (after fixing 3 SQL Server-only defects, see tracker) |
+| **Total** | **41 passed, 0 failed** (~19 s) |
+| **Same 41 tests on SQL Server 2025 (LocalDB)** via `scripts/validate_mssql.ps1` | **41 passed** (after fixing 3 SQL Server-only defects, see tracker) |
 | Reporting views vs source tables (SQL Server) | ✅ row counts and sums reconcile; no PII columns |
 | Frontend `npm run build` | ✅ compiled, TypeScript clean, 21 routes |
 | Manual browser | ✅ login → dashboard (real data + badges); ✅ Customer 360 (PII masked for Business Head); ✅ alerts page (all required fields) |

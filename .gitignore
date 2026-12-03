@@ -7,3 +7,4 @@ data/
 node_modules/
 .next/
 .pipinstall.log
+.dev_field_key

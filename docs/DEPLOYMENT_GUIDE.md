@@ -9,7 +9,7 @@ cd ..\frontend ; npm install ; npm run dev                     # UI on http://lo
 ```
 Note: in dev the JWT secret is random per process, so restarting the API signs everyone out.
 ## SQL Server (validated on SQL Server 2025 Express / LocalDB)
-One command re-runs the whole validation (creates a throwaway DB, applies scripts, runs 31 tests, checks views):
+One command re-runs the whole validation (creates a throwaway DB, applies scripts, runs 41 tests, checks views):
 ```powershell
 powershell -File scriptsalidate_mssql.ps1
 ```
@@ -21,5 +21,12 @@ Manual steps:
 Set `LLM_PROVIDER=gemini|openai|auto` with the key, and `STT_PROVIDER=openai-whisper` with `OPENAI_API_KEY`. Complete vendor/privacy review first — masked transcripts and aggregates leave the network. Verify `GEMINI_MODEL` is available to your key.
 ## Docker
 `docker compose up --build` (needs `MSSQL_SA_PASSWORD` in `.env`). **Untested** — Docker was unavailable during the build.
+## Encryption at rest
+* Set `FIELD_ENCRYPTION_KEY` (Fernet; comma-separated for rotation). Non-dev environments refuse to start without it. In dev a key file `.dev_field_key` (git-ignored) is created automatically.
+* Existing plaintext data: `python scripts/encrypt_data.py verify` (report) → `migrate` (encrypt rows + recordings in place) → `verify` (must say OK). Back up first.
+* Rotate: put the new key first (`new,old`), run `rotate`, run `verify`, remove the old key.
+* Store the key in a secrets manager, never in the database or its backups. **Losing the key makes the data unrecoverable.**
+* Also enable SQL Server TDE and disk encryption (defence in depth; this layer protects against DB/backup/file-share exposure, not a compromised app server).
+
 ## Production checklist
-TLS termination · secrets in a vault · httpOnly-cookie auth (SEC-2) · encryption at rest (SEC-1) · backups · log shipping · retention job · remove `create_all` in favour of migrations · restrict CORS to the real origin.
+TLS termination · secrets in a vault (incl. `FIELD_ENCRYPTION_KEY`) · httpOnly-cookie auth (SEC-2) · TDE on SQL Server · backups · log shipping · retention job · remove `create_all` in favour of migrations · restrict CORS to the real origin.
