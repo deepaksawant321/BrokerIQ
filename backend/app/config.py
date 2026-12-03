@@ -1,0 +1,42 @@
+"""Central configuration. All secrets come from environment variables (never hardcoded)."""
+import sys
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parents[2]  # brokeriq/
+# Make ai-services and ml-engine importable (folder names use underscores for Python).
+for p in (ROOT / "ai-services", ROOT / "ml-engine"):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=str(ROOT / ".env"), extra="ignore")
+
+    app_name: str = "BrokerIQ"
+    # SQLite for local dev; production uses SQL Server, e.g.
+    # mssql+pyodbc://user:pass@host/BrokerIQ?driver=ODBC+Driver+18+for+SQL+Server
+    database_url: str = f"sqlite:///{(ROOT / 'brokeriq_dev.db').as_posix()}"
+    jwt_secret: str = ""  # REQUIRED in non-dev; a random dev secret is generated if empty
+    jwt_minutes: int = 60
+    environment: str = "dev"
+
+    # Generative AI + speech. Empty key => deterministic MOCK mode (clearly labelled in outputs).
+    gemini_api_key: str = ""
+    openai_api_key: str = ""
+    # Default is mock: live providers are an explicit opt-in (set LLM_PROVIDER=auto|gemini|openai) so that
+    # transcripts/customer context never leave the machine just because a key exists in the environment.
+    llm_provider: str = "mock"  # mock | auto | gemini | openai
+    stt_provider: str = "mock"  # mock | auto | openai-whisper
+    field_encryption_key: str = ""  # Fernet-style key for PII at rest (optional in dev)
+
+    recordings_dir: str = str(ROOT / "data" / "recordings")
+    recording_retention_days: int = 365  # company policy placeholder; configurable
+    dormancy_days: int = 90
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

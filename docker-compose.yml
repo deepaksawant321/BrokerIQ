@@ -1,0 +1,24 @@
+# UNTESTED in this repository's build environment (Docker was not available). Review before first use.
+services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?set MSSQL_SA_PASSWORD in .env}
+    ports: ["1433:1433"]
+    volumes: [mssql_data:/var/opt/mssql]
+  backend:
+    build: { context: ., dockerfile: docker/backend.Dockerfile }
+    env_file: .env
+    environment:
+      DATABASE_URL: mssql+pyodbc://sa:${MSSQL_SA_PASSWORD}@db/master?driver=ODBC+Driver+18+for+SQL+Server&TrustServerCertificate=yes
+    depends_on: [db]
+    ports: ["8000:8000"]
+    volumes: [recordings:/app/data/recordings]
+  frontend:
+    build: { context: ., dockerfile: docker/frontend.Dockerfile }
+    environment: { NEXT_PUBLIC_API_URL: http://localhost:8000/api }
+    depends_on: [backend]
+    ports: ["3000:3000"]
+  # redis + celery worker: reserved for async call processing (currently synchronous) - see tracker item INF-2
+volumes: { mssql_data: {}, recordings: {} }

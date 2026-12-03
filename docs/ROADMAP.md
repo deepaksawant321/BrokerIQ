@@ -1,0 +1,5 @@
+# Roadmap
+**Now (built):** unified schema, three modules with mock providers, event integration, RBAC/audit, 18-page UI, Power BI spec, 31 tests.
+**Next 4 weeks:** SEC-1/2 encryption + cookie auth · INF-1 SQL Server validation + Alembic · AIG-1 labelled call set and precision/recall · Playwright E2E · PBI .pbix.
+**Quarter:** async processing (Celery/Redis) · drift monitoring + scheduled retrain · uplift modelling · meeting summaries + approved-send integration · SSO (OIDC) · pilot with one branch and a real holdout.
+**Later:** multilingual STT/analysis, embedding-based RAG, regulator-specific rule packs, advisor coaching analytics.

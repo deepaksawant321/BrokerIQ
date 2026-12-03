@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.db
+.env
+.demo_credentials.txt
+data/
+node_modules/
+.next/
+.pipinstall.log

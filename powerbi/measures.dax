@@ -1,0 +1,48 @@
+// BrokerIQ DAX measures. Model: rpt.* views (see powerbi/README.md for relationships).
+// Convention: measures that depend on synthetic campaign data are suffixed (Sim) and shown with a SIMULATED badge.
+
+// ---------- Customer Activation ----------
+Total Customers = DISTINCTCOUNT ( DimCustomer[CustomerKey] )
+Dormant Customers = CALCULATE ( [Total Customers], DimCustomer[DormancyStatus] = "dormant" )
+At-Risk Customers = CALCULATE ( [Total Customers], DimCustomer[DormancyStatus] = "at_risk" )
+Dormancy Rate % = DIVIDE ( [Dormant Customers], [Total Customers] )
+Reactivation Potential (Predicted) = SUMX ( FactCustomerSnapshot, FactCustomerSnapshot[ExpectedValue] )
+Avg Reactivation Probability (Predicted) = AVERAGE ( FactCustomerSnapshot[ReactivationProbability] )
+Total Brokerage = SUM ( FactTransactions[Brokerage] )
+Total Turnover = SUM ( FactTransactions[Turnover] )
+Active Traders = DISTINCTCOUNT ( FactTransactions[CustomerKey] )
+
+// ---------- Campaigns (incremental vs holdout) ----------
+Treated Targets = CALCULATE ( COUNTROWS ( FactCampaignTarget ), FactCampaignTarget[IsControl] = 0 )
+Control Targets = CALCULATE ( COUNTROWS ( FactCampaignTarget ), FactCampaignTarget[IsControl] = 1 )
+Treated Conversion % (Sim) = DIVIDE ( CALCULATE ( SUM ( FactCampaignTarget[IsReactivated] ), FactCampaignTarget[IsControl] = 0 ), [Treated Targets] )
+Control Conversion % (Sim) = DIVIDE ( CALCULATE ( SUM ( FactCampaignTarget[IsReactivated] ), FactCampaignTarget[IsControl] = 1 ), [Control Targets] )
+Uplift (pp) (Sim) = ( [Treated Conversion % (Sim)] - [Control Conversion % (Sim)] ) * 100
+Treated Brokerage (Sim) = CALCULATE ( SUM ( FactCampaignTarget[PostBrokerage] ), FactCampaignTarget[IsControl] = 0 )
+// NOTE: control customers have no CampaignResponses rows by design; control brokerage must come from FactTransactions
+// in the post-contact window. The authoritative incremental-revenue/ROI figure is the API's /campaigns/{id}/results,
+// which computes the window precisely. Use the API value for executive reporting until a window-aware measure is added (tracker item PBI-3).
+Campaign Cost = SUMX ( VALUES ( DimCampaign[CampaignKey] ),
+    RELATED ( DimCampaign[FixedCost] ) + RELATED ( DimCampaign[CostPerContact] ) * CALCULATE ( [Treated Targets] ) )
+
+// ---------- Speech Analytics / Compliance ----------
+Calls Analysed = DISTINCTCOUNT ( FactCall[CallKey] )
+Avg Call Quality = AVERAGE ( FactCall[QualityScore] )
+Total Alerts = COUNTROWS ( FactComplianceAlert )
+Pending Alerts = CALCULATE ( [Total Alerts], FactComplianceAlert[ReviewStatus] = "pending" )
+Review Completion % = DIVIDE ( SUM ( FactComplianceAlert[IsReviewed] ), [Total Alerts] )
+False Positive Rate % = DIVIDE ( SUM ( FactComplianceAlert[IsFalsePositive] ), SUM ( FactComplianceAlert[IsReviewed] ) )
+High Severity Alerts = CALCULATE ( [Total Alerts], FactComplianceAlert[Severity] IN { "high", "critical" } )
+Calls With Alerts % = DIVIDE ( CALCULATE ( COUNTROWS ( FactCall ), FactCall[AlertCount] > 0 ), [Calls Analysed] )
+
+// ---------- Advisor Productivity ----------
+Advisor Interactions = COUNTROWS ( FactAdvisorActivity )
+Advisor Calls = CALCULATE ( [Advisor Interactions], FactAdvisorActivity[IsCall] = 1 )
+Reactivations per Advisor (Sim) = CALCULATE ( SUM ( FactCampaignTarget[IsReactivated] ), FactCampaignTarget[IsControl] = 0 )
+Book Size = CALCULATE ( [Total Customers], USERELATIONSHIP ( FactTransactions[AdvisorKey], DimAdvisor[AdvisorKey] ) )
+
+// ---------- AI Governance ----------
+AI Cost (USD) = SUM ( FactAiUsage[CostUsd] )
+AI Calls = COUNTROWS ( FactAiUsage )
+AI Blocked Outputs = CALCULATE ( [AI Calls], FactAiUsage[Blocked] = TRUE() )
+Mock Share % = DIVIDE ( CALCULATE ( [AI Calls], FactAiUsage[IsMock] = TRUE() ), [AI Calls] )
