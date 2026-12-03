@@ -8,3 +8,4 @@ node_modules/
 .next/
 .pipinstall.log
 .dev_field_key
+.demo_credentials_mssql.txt
