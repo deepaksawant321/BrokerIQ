@@ -16,7 +16,7 @@ cd backend
 cd frontend ; npm install ; npm run dev            # http://localhost:3000
 ```
 Demo logins + generated password: `.demo_credentials.txt` (git-ignored). API docs: http://localhost:8000/docs
-Tests: `.venv\Scripts\python -m pytest tests -q`  → 51 passing.
+Tests: `.venv\Scripts\python -m pytest tests -q`  → 57 passing.
 
 ## Layout
 `backend/` FastAPI app · `ai-services/` (`customer_activation`, `call_monitoring`, `advisor_assistant`, `common`) · `ml-engine/` propensity model · `data-engineering/` synthetic generator · `database/` SQL Server DDL + reporting views · `powerbi/` DAX + model · `frontend/` Next.js · `docs/` · `scripts/` · `tests/` · `docker/`.
@@ -26,4 +26,4 @@ Tests: `.venv\Scripts\python -m pytest tests -q`  → 51 passing.
 Copy `.env.example` → `.env`; set `LLM_PROVIDER` / `STT_PROVIDER` and keys. Keys in your shell environment are **not** used unless you opt in. Review privacy/vendor terms first.
 
 ## Honest status
-Built & tested: schema, auth/RBAC, Module A end-to-end, mock-mode B and C, cross-module events, UI, advisor meeting summaries, approved-message sending (mock by default, SMTP email opt-in), 51 tests, encryption at rest (PII, transcripts, recordings). Verified on SQL Server 2025 (LocalDB): schema, views, full test suite (`scripts/validate_mssql.ps1`). Not yet verified: Docker, Power BI Desktop, real audio, live LLM. Not yet built: drift monitoring, async workers, SMS/WhatsApp vendors. Details in `docs/`.
+Built & tested: schema, auth/RBAC, Module A end-to-end, mock-mode B and C, cross-module events, UI, advisor meeting summaries, approved-message sending (mock by default, SMTP email opt-in), drift monitoring (PSI + realised AUC), 57 tests, encryption at rest (PII, transcripts, recordings). Verified on SQL Server 2025 (LocalDB): schema, views, full test suite (`scripts/validate_mssql.ps1`). Not yet verified: Docker, Power BI Desktop, real audio, live LLM. Not yet built: async workers, SMS/WhatsApp vendors. Details in `docs/`.

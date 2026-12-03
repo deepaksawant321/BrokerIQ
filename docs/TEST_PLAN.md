@@ -10,8 +10,9 @@ Automated: pytest (API integration via FastAPI TestClient on an isolated SQLite 
 | `tests/test_activation.py` (dormancy, RFM, leakage, temporal training, dormant list, campaigns, results labels) | 9 passed |
 | `tests/test_encryption.py` (raw-DB ciphertext for PII/transcripts/notes, encrypted recordings round-trip + deletion, context-swap, tamper, key rotation, prod key requirement, migrate/verify/rotate CLI, audit email masking) | 10 passed |
 | `tests/test_calls_advisor.py` (injection block, output filter, rules, human review, transcripts access, consent, events, RAG guardrails, drafts, dashboard labels, AI usage, **meeting summaries**: verbatim extraction, rule scan, draft-until-approved, filed once, reject files nothing, access/validation/injection guards, no note text in the audit log, **outbound send**: approval required, consent/DNC/preference re-checked at send time, sent once, internal items not sendable, other-book 403, misconfigured SMTP fails closed) | 24 passed |
-| **Total** | **51 passed, 0 failed** (~20 s) |
-| **Same 51 tests on SQL Server 2025 (LocalDB)** via `scripts/validate_mssql.ps1` | **51 passed** (after fixing 3 SQL Server-only defects, see tracker) |
+| `tests/test_drift.py` (PSI ~0 for same distribution and large for a shift, constant/empty inputs, realised AUC refuses small/one-class samples, retrain verdict rules, endpoint stores a report and never retrains, no reference blob in `/ai/models`, CLI exit code) | 6 passed |
+| **Total** | **57 passed, 0 failed** (~20 s) |
+| **Same 57 tests on SQL Server 2025 (LocalDB)** via `scripts/validate_mssql.ps1` | **57 passed** (after fixing 3 SQL Server-only defects, see tracker) |
 | Reporting views vs source tables (SQL Server) | ✅ row counts and sums reconcile; no PII columns |
 | Frontend `npm run build` | ✅ compiled, TypeScript clean, 21 routes |
 | Manual browser | ✅ login → dashboard (real data + badges); ✅ Customer 360 (PII masked for Business Head); ✅ alerts page (all required fields) |

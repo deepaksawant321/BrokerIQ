@@ -249,6 +249,25 @@ Indexes/constraints: index `ix_AuditLogs_at` (at)
 | approved_at | DATETIME | yes |  |
 | is_active | BOOLEAN | no |  |
 
+## DriftReports
+
+| Column | Type | Null | Key / constraint |
+|---|---|---|---|
+| id | INTEGER | no | PK |
+| model_version_id | INTEGER | no | FK → AIModelVersions.id |
+| checked_at | DATETIME | no |  |
+| as_of | DATE | no |  |
+| status | VARCHAR(20) | no |  |
+| max_feature_psi | FLOAT | no |  |
+| score_psi | FLOAT | yes |  |
+| realised_auc | FLOAT | yes |  |
+| n_current | INTEGER | no |  |
+| retrain_recommended | BOOLEAN | no |  |
+| details | JSON | no |  |
+| triggered_by | INTEGER | yes | FK → Users.id |
+
+Indexes/constraints: index `ix_DriftReports_model_version_id` (model_version_id)
+
 ## KnowledgeDocuments
 
 | Column | Type | Null | Key / constraint |

@@ -16,6 +16,8 @@ Interactive docs: run the API and open `/docs` (Swagger) or `/openapi.json`. Aut
 | POST | `/api/advisor/recommendations/{rid}/decision` | Decide |
 | POST | `/api/advisor/recommendations/{rid}/send` | Send |
 | GET | `/api/advisors/performance` | Performance |
+| GET | `/api/ai/drift` | Drift Reports |
+| POST | `/api/ai/drift/check` | Drift Check |
 | GET | `/api/ai/models` | Ai Models |
 | GET | `/api/ai/usage` | Ai Usage |
 | GET | `/api/alerts` | Alerts |

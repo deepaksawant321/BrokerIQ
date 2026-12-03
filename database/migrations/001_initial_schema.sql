@@ -266,6 +266,26 @@ CREATE TABLE [ComplianceRules] (
 );
 
 
+CREATE TABLE [DriftReports] (
+	id INTEGER NOT NULL IDENTITY, 
+	model_version_id INTEGER NOT NULL, 
+	checked_at DATETIME NOT NULL, 
+	as_of DATE NOT NULL, 
+	status VARCHAR(20) NOT NULL, 
+	max_feature_psi FLOAT NOT NULL, 
+	score_psi FLOAT NULL, 
+	realised_auc FLOAT NULL, 
+	n_current INTEGER NOT NULL, 
+	retrain_recommended BIT NOT NULL, 
+	details NVARCHAR(max) NOT NULL, 
+	triggered_by INTEGER NULL, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(model_version_id) REFERENCES [AIModelVersions] (id), 
+	FOREIGN KEY(triggered_by) REFERENCES [Users] (id)
+);
+
+CREATE INDEX [ix_DriftReports_model_version_id] ON [DriftReports] (model_version_id);
+
 CREATE TABLE [KnowledgeDocuments] (
 	id INTEGER NOT NULL IDENTITY, 
 	title VARCHAR(200) NOT NULL, 

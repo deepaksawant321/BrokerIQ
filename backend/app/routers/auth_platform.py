@@ -141,8 +141,34 @@ def read_notification(nid: int, user=Depends(current_user), db: Session = Depend
 def ai_models(user=Depends(require("models.view")), db: Session = Depends(get_db)):
     return [{"id": v.id, "name": v.name, "version": v.version, "module": v.module, "algorithm": v.algorithm,
              "trained_at": v.trained_at.isoformat(), "train_cutoff": str(v.train_cutoff) if v.train_cutoff else None,
-             "metrics": v.metrics, "is_active": v.is_active, "notes": v.notes}
+             "metrics": {k: x for k, x in (v.metrics or {}).items() if k != "drift_reference"},  # reference bins are large
+             "is_active": v.is_active, "notes": v.notes}
             for v in db.query(m.AIModelVersion).order_by(m.AIModelVersion.id.desc())]
+
+
+@router.get("/ai/drift")
+def drift_reports(limit: int = 10, user=Depends(require("models.view")), db: Session = Depends(get_db)):
+    rows = db.query(m.DriftReport).order_by(m.DriftReport.id.desc()).limit(min(limit, 50)).all()
+    return [{"id": r.id, "model_version_id": r.model_version_id, "checked_at": r.checked_at.isoformat(), "as_of": str(r.as_of),
+             "status": r.status, "max_feature_psi": r.max_feature_psi, "score_psi": r.score_psi, "realised_auc": r.realised_auc,
+             "n_current": r.n_current, "retrain_recommended": r.retrain_recommended, "details": r.details,
+             "triggered_by": r.triggered_by} for r in rows]
+
+
+@router.post("/ai/drift/check")
+def drift_check(request: Request, user=Depends(require("activation.run")), db: Session = Depends(get_db)):
+    """Measure drift of the active model now. Never retrains by itself: retraining (POST /activation/run) stays a
+    deliberate, audited action - this only reports and recommends."""
+    from datetime import date as _date
+    from customer_activation.engine import run_drift_check
+    days = int(db.get(m.SystemConfig, "dormancy_days").value)
+    horizon = int(db.get(m.SystemConfig, "reactivation_horizon_days").value)
+    try:
+        res = run_drift_check(db, m, _date.today(), days, horizon, user.id)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    audit(db, user, "drift_check_run", "DriftReport", res["id"], {"status": res["status"], "retrain": res["retrain_recommended"]}, request)
+    return res
 
 
 @router.get("/ai/usage")

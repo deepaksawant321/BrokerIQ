@@ -387,3 +387,20 @@ class SystemConfig(Base):
     key: Mapped[str] = mapped_column(String(80), primary_key=True)
     value: Mapped[str] = mapped_column(String(500))
     description: Mapped[str] = mapped_column(String(255), default="")
+
+
+class DriftReport(Base):
+    """One drift check of the active model: input/score PSI vs training, plus realised AUC when outcomes have matured."""
+    __tablename__ = "DriftReports"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    model_version_id: Mapped[int] = mapped_column(ForeignKey("AIModelVersions.id"), index=True)
+    checked_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    as_of: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(20))  # stable | moderate | significant
+    max_feature_psi: Mapped[float] = mapped_column(Float)
+    score_psi: Mapped[float | None] = mapped_column(Float, nullable=True)
+    realised_auc: Mapped[float | None] = mapped_column(Float, nullable=True)
+    n_current: Mapped[int] = mapped_column(Integer)
+    retrain_recommended: Mapped[bool] = mapped_column(Boolean, default=False)
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+    triggered_by: Mapped[int | None] = mapped_column(ForeignKey("Users.id"), nullable=True)  # null = scheduled job

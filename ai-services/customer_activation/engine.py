@@ -3,8 +3,10 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
+import numpy as np
 import pandas as pd
 
+import drift as D
 import propensity as P
 from customer_activation.rfm import rfm_table
 
@@ -134,3 +136,45 @@ def campaign_results(db, m, campaign_id: int, window_days: int = 60) -> dict:
         "caveat": "Small control group => wide uncertainty; treat as directional, not statistically conclusive."
                   if nc < 100 else "",
     }
+
+
+def run_drift_check(db, m, as_of: date, dormant_days: int = 90, horizon_days: int = 60, user_id: int | None = None) -> dict:
+    """Compare the population being scored now with what the active model was trained on, and (where outcomes have
+    matured) how its earlier predictions actually performed. Persists a DriftReport."""
+    mv = db.query(m.AIModelVersion).filter_by(module="customer_activation", is_active=True).first()
+    ref = (mv.metrics or {}).get("drift_reference") if mv else None
+    if not mv or not ref:
+        raise ValueError("No active model with a stored training reference - run the activation pipeline first")
+    cust, txns, acts, acc = load_frames(db, m)
+    ts = pd.Timestamp(as_of)
+    cur = P.build_snapshot(cust, txns, acts, acc, ts, dormant_days, horizon_days, with_label=False)
+    preds = [float(p) for (p,) in db.query(m.CustomerPrediction.reactivation_prob).filter_by(is_current=True,
+             model_version_id=mv.id)]
+    cmp = D.compare(ref, cur, preds)
+
+    # realised performance: predictions from earlier runs whose horizon has fully elapsed
+    cutoff = (ts - pd.Timedelta(days=horizon_days)).date()
+    rows = (db.query(m.CustomerPrediction.customer_id, m.CustomerPrediction.as_of, m.CustomerPrediction.reactivation_prob)
+            .filter(m.CustomerPrediction.as_of <= cutoff).all())
+    y, s_ = [], []
+    if rows:
+        last_trade = txns.groupby("customer_id").traded_on.apply(lambda x: x.values)
+        for cid, a, p in rows:
+            t0 = pd.Timestamp(a)
+            tr = last_trade.get(cid)
+            hit = bool(tr is not None and ((tr > np.datetime64(t0)) & (tr <= np.datetime64(t0 + pd.Timedelta(days=horizon_days)))).any())
+            y.append(int(hit)); s_.append(p)
+    realised = D.realised_auc(y, s_) if y else None
+    train_auc = (mv.metrics or {}).get("roc_auc")
+    status, retrain, reasons = D.verdict(cmp, realised, train_auc)
+    rep = m.DriftReport(model_version_id=mv.id, as_of=as_of, status=status, max_feature_psi=cmp["max_feature_psi"],
+                        score_psi=cmp["score_psi"], realised_auc=realised, n_current=cmp["n_current"],
+                        retrain_recommended=retrain, triggered_by=user_id,
+                        details={"features": cmp["features"], "max_feature": cmp["max_feature"], "reasons": reasons,
+                                 "matured_predictions": len(y),
+                                 "realised_note": None if realised is not None else
+                                 f"not measurable yet: need >= {D.MIN_REALISED} matured predictions with both outcomes (have {len(y)})",
+                                 "thresholds": {"moderate": D.MODERATE, "significant": D.SIGNIFICANT}})
+    db.add(rep)
+    db.commit()
+    return {"id": rep.id, "status": status, "retrain_recommended": retrain, "reasons": reasons}

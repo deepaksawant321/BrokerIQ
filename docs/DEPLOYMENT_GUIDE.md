@@ -9,7 +9,7 @@ cd ..\frontend ; npm install ; npm run dev                     # UI on http://lo
 ```
 Note: in dev the JWT secret is random per process, so restarting the API signs everyone out.
 ## SQL Server (validated on SQL Server 2025 Express / LocalDB)
-One command re-runs the whole validation (creates a throwaway DB, applies scripts, runs 51 tests, checks views):
+One command re-runs the whole validation (creates a throwaway DB, applies scripts, runs 57 tests, checks views):
 ```powershell
 powershell -File scripts/validate_mssql.ps1
 ```
@@ -23,6 +23,8 @@ Set `LLM_PROVIDER=gemini|openai|auto` with the key, and `STT_PROVIDER=openai-whi
 `docker compose up --build` (needs `MSSQL_SA_PASSWORD` in `.env`). **Untested** — Docker was unavailable during the build.
 ## Sending approved messages
 Default `MESSAGING_PROVIDER=mock`: the Send button records a *simulated* attempt and delivers nothing. For real email set `MESSAGING_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` (store the password in a secrets manager). SMS/WhatsApp have no vendor integration and are refused by the SMTP provider. Review consent/e-communication rules and archiving requirements with compliance before enabling; test against a sandbox mailbox first - the SMTP path is covered only by a fail-closed test, not by a live send.
+## Drift monitoring
+Schedule `python scripts/drift_check.py` (daily/weekly) with cron or Windows Task Scheduler; it stores a report, exits 1 on significant drift so the scheduler can alert, and retrains only if you add `--retrain-if-drifted`. Run `POST /api/activation/run` once after upgrading so the active model carries its training reference.
 ## Encryption at rest
 * Set `FIELD_ENCRYPTION_KEY` (Fernet; comma-separated for rotation). Non-dev environments refuse to start without it. In dev a key file `.dev_field_key` (git-ignored) is created automatically.
 * Existing plaintext data: `python scripts/encrypt_data.py verify` (report) → `migrate` (encrypt rows + recordings in place) → `verify` (must say OK). Back up first.

@@ -20,6 +20,8 @@ from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_s
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import make_pipeline
 
+import drift
+
 FEATURES = [
     "recency_days", "frequency_12m", "frequency_3m", "monetary_12m", "peak_monetary_12m", "tenure_days",
     "avg_turnover", "activity_90d", "activity_30d", "balance", "n_segments", "risk_code", "age_code",
@@ -121,6 +123,8 @@ def train(cust, txns, acts, accounts, as_of: pd.Timestamp, dormant_days: int = 9
         "baseline_roc_auc": round(float(roc_auc_score(val.label, pb)), 4),
         "baseline_pr_auc": round(float(average_precision_score(val.label, pb)), 4),
         "lift_top_decile": _lift(val.label.values, p, 0.1),
+        # training-time distributions kept with the model version so drift can be measured later (see drift.py)
+        "drift_reference": drift.build_reference(train_df, FEATURES, p),
     }
     return TrainResult(clf, metrics)
 
