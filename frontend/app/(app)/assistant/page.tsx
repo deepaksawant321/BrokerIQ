@@ -14,6 +14,12 @@ export default function Assistant() {
     try { setAns(await api<Row>("/advisor/query", { body: { question: q } })); } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   }
   async function decide(id: number, approve: boolean) { await api(`/advisor/recommendations/${id}/decision`, { body: { approve } }); reload(); }
+  const [sendMsg, setSendMsg] = useState<Record<number, string>>({});
+  async function send(id: number) {
+    try { const r = await api<Row>(`/advisor/recommendations/${id}/send`, { body: {} }); setSendMsg(m => ({ ...m, [id]: r.status === "simulated" ? "Simulated - no message was delivered (mock provider)" : "Sent" })); }
+    catch (x) { setSendMsg(m => ({ ...m, [id]: (x as Error).message })); }
+    reload();
+  }
 
   // Meeting summary: generate a draft from the advisor's notes, let them edit it, then approve (files it) or reject.
   const [mCid, setMCid] = useState(""); const [mChannel, setMChannel] = useState("meeting"); const [mNotes, setMNotes] = useState("");
@@ -85,6 +91,7 @@ export default function Assistant() {
             <li key={r.id} className="py-3 text-sm">
               <div className="flex items-center gap-2"><Badge v={r.approval_status} /><span className="text-xs text-slate-500">{r.kind.replace(/_/g, " ")} · customer {r.customer_id}{r.is_mock ? " · mock" : ""}</span></div>
               <p className="mt-1 whitespace-pre-wrap">{r.content}</p>
+              {r.approval_status === "approved" && r.kind === "follow_up_draft" && <div className="mt-2 flex items-center gap-2"><Btn onClick={() => send(r.id)}>Send to customer</Btn><span className="text-xs text-slate-500">{sendMsg[r.id] ?? "Consent and channel preference are re-checked when you send."}</span></div>}
               {r.approval_status === "draft" && (r.kind === "follow_up_draft" || r.kind === "meeting_summary") && <div className="mt-2 flex gap-2"><Btn onClick={() => decide(r.id, true)}>Approve</Btn><Btn variant="ghost" onClick={() => decide(r.id, false)}>Reject</Btn><span className="self-center text-xs text-slate-500">{r.kind === "meeting_summary" ? "Approving files this summary to the customer's interaction history; nothing is sent." : "Approval is recorded; delivery integration is pending."}</span></div>}
             </li>))}</ul>)}
       </Card>

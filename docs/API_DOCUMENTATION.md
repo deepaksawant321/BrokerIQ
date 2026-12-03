@@ -10,9 +10,11 @@ Interactive docs: run the API and open `/docs` (Swagger) or `/openapi.json`. Aut
 | POST | `/api/advisor/customer/{cid}/follow-up-draft` | Draft |
 | POST | `/api/advisor/customer/{cid}/meeting-summary` | Meeting Summary |
 | POST | `/api/advisor/customer/{cid}/suggestions` | Suggestions |
+| GET | `/api/advisor/messaging` | Messaging Info |
 | POST | `/api/advisor/query` | Query |
 | GET | `/api/advisor/recommendations` | Recommendations |
 | POST | `/api/advisor/recommendations/{rid}/decision` | Decide |
+| POST | `/api/advisor/recommendations/{rid}/send` | Send |
 | GET | `/api/advisors/performance` | Performance |
 | GET | `/api/ai/models` | Ai Models |
 | GET | `/api/ai/usage` | Ai Usage |

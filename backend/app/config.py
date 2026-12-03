@@ -32,6 +32,15 @@ class Settings(BaseSettings):
     stt_provider: str = "mock"  # mock | auto | openai-whisper
     field_encryption_key: str = ""  # Fernet-style key for PII at rest (optional in dev)
 
+    # Outbound messages (advisor-approved only). Default mock = nothing is delivered, attempts are logged as simulated.
+    messaging_provider: str = "mock"  # mock | smtp
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_starttls: bool = True
+
     recordings_dir: str = str(ROOT / "data" / "recordings")
     recording_retention_days: int = 365  # company policy placeholder; configurable
     dormancy_days: int = 90

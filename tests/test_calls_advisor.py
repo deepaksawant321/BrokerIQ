@@ -220,3 +220,81 @@ def test_ai_usage_tracked_and_mock_labelled(client, H):
     assert u and all(x["is_mock"] for x in u) and all(x["cost_usd"] == 0 for x in u)
     models = client.get("/api/ai/models", headers=H["analyst"]).json()
     assert any(x["module"] == "customer_activation" and x["metrics"].get("roc_auc") for x in models)
+
+
+# ---------------------------------------------------------------- outbound send of approved drafts
+def _set_customer(cid, **fields):
+    from app.db import SessionLocal
+    from app import models as mm
+    with SessionLocal() as db:
+        c = db.get(mm.Customer, cid)
+        for k, v in fields.items():
+            setattr(c, k, v)
+        db.commit()
+
+
+def _approved_draft(client, H, cid):
+    rid = client.post(f"/api/advisor/customer/{cid}/follow-up-draft", json={}, headers=H["rm"]).json()["recommendation_id"]
+    assert client.post(f"/api/advisor/recommendations/{rid}/decision", json={"approve": True}, headers=H["rm"]).status_code == 200
+    return rid
+
+
+def test_send_requires_approval_and_respects_preference(client, H):
+    cid, _ = _own_and_other_customer(client, H)
+    _set_customer(cid, consent_marketing=True, do_not_contact=False, pref_channel="email")
+    rid = client.post(f"/api/advisor/customer/{cid}/follow-up-draft", json={}, headers=H["rm"]).json()["recommendation_id"]
+    send = lambda body=None, who="rm": client.post(f"/api/advisor/recommendations/{rid}/send", json=body or {}, headers=H[who])
+    assert send().status_code == 409                                    # still a draft
+    client.post(f"/api/advisor/recommendations/{rid}/decision", json={"approve": True}, headers=H["rm"])
+    assert send({"channel": "sms"}).status_code == 409                  # ignores customer's preference
+    assert send(who="viewer").status_code == 403                        # no advisor.approve
+    r = send()
+    assert r.status_code == 200 and r.json()["status"] == "simulated" and r.json()["provider"] == "mock"
+    assert send().status_code == 409                                    # never twice
+    assert client.post(f"/api/advisor/recommendations/{rid}/decision", json={"approve": False}, headers=H["rm"]).status_code == 409
+    recs = client.get(f"/api/advisor/recommendations?customer_id={cid}", headers=H["rm"]).json()
+    assert next(x for x in recs if x["id"] == rid)["approval_status"] == "sent"
+    inter = client.get(f"/api/advisor/customer/{cid}/360", headers=H["rm"]).json()["interactions"]
+    assert inter[0]["summary"].startswith("[SIMULATED via mock]")        # recorded as simulated, never as delivered
+
+
+def test_send_rechecks_consent_at_send_time(client, H):
+    cid, _ = _own_and_other_customer(client, H)
+    _set_customer(cid, consent_marketing=True, do_not_contact=False, pref_channel="email")
+    rid = _approved_draft(client, H, cid)
+    _set_customer(cid, consent_marketing=False)                          # customer withdraws consent after approval
+    assert client.post(f"/api/advisor/recommendations/{rid}/send", json={}, headers=H["rm"]).status_code == 409
+    _set_customer(cid, consent_marketing=True, do_not_contact=True)
+    assert client.post(f"/api/advisor/recommendations/{rid}/send", json={}, headers=H["rm"]).status_code == 409
+    _set_customer(cid, do_not_contact=False, pref_channel="call")       # not a written channel
+    assert client.post(f"/api/advisor/recommendations/{rid}/send", json={}, headers=H["rm"]).status_code == 409
+    from app.db import SessionLocal
+    from app import models as mm
+    with SessionLocal() as db:
+        assert db.query(mm.OutboundMessage).filter_by(recommendation_id=rid).count() == 0   # nothing logged as sent
+    _set_customer(cid, pref_channel="email")
+
+
+def test_send_guards_other_books_and_meeting_summaries(client, H):
+    cid, other = _own_and_other_customer(client, H)
+    _set_customer(cid, consent_marketing=True, do_not_contact=False, pref_channel="email")
+    ms = client.post(f"/api/advisor/customer/{cid}/meeting-summary", json={"notes": NOTES}, headers=H["rm"]).json()["recommendation_id"]
+    client.post(f"/api/advisor/recommendations/{ms}/decision", json={"approve": True}, headers=H["rm"])
+    assert client.post(f"/api/advisor/recommendations/{ms}/send", json={}, headers=H["rm"]).status_code == 409   # internal, not sendable
+    _set_customer(other, consent_marketing=True, do_not_contact=False, pref_channel="email")
+    rid = client.post(f"/api/advisor/customer/{other}/follow-up-draft", json={}, headers=H["admin"]).json()["recommendation_id"]
+    assert client.post(f"/api/advisor/recommendations/{rid}/send", json={}, headers=H["rm"]).status_code == 403
+    assert client.post("/api/advisor/recommendations/999999/send", json={}, headers=H["rm"]).status_code == 404
+
+
+def test_smtp_provider_misconfigured_fails_closed(client, H, monkeypatch):
+    import types
+    from app import messaging
+    cid, _ = _own_and_other_customer(client, H)
+    _set_customer(cid, consent_marketing=True, do_not_contact=False, pref_channel="email")
+    rid = _approved_draft(client, H, cid)
+    monkeypatch.setattr(messaging, "get_settings", lambda: types.SimpleNamespace(messaging_provider="smtp", smtp_host="", smtp_from=""))
+    r = client.post(f"/api/advisor/recommendations/{rid}/send", json={}, headers=H["rm"])
+    assert r.status_code == 502 and "not configured" in r.json()["detail"]
+    recs = client.get(f"/api/advisor/recommendations?customer_id={cid}", headers=H["rm"]).json()
+    assert next(x for x in recs if x["id"] == rid)["approval_status"] == "approved"   # not marked sent; can retry

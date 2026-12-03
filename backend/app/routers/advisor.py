@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from .. import models as m
 from ..core import audit, ensure_customer_access, require
 from ..db import get_db
-from .. import services
+from .. import messaging, services
 
 from advisor_assistant import copilot, meeting  # noqa: E402
 from common.llm import PromptRejected  # noqa: E402
@@ -120,12 +120,14 @@ class ApproveIn(BaseModel):
 
 @router.post("/advisor/recommendations/{rid}/decision")
 def decide(rid: int, body: ApproveIn, request: Request, user=Depends(require("advisor.approve")), db: Session = Depends(get_db)):
-    """Human-in-the-loop gate: nothing is 'sent' without an advisor approving it. (Delivery itself is out of scope
-    for this build - the approved draft is marked and audited; integration with the messaging provider is a pending item.)"""
+    """Human-in-the-loop gate: nothing is sent without an advisor approving it. Approval only marks the draft;
+    delivery is a separate explicit step (POST .../send) that re-checks consent."""
     r = db.get(m.AdvisorRecommendation, rid)
     if not r:
         raise HTTPException(404)
     ensure_customer_access(db, user, r.customer_id)
+    if r.approval_status == "sent":
+        raise HTTPException(409, "This message was already sent and can no longer be changed")
     if r.kind == "meeting_summary" and r.approval_status != "draft":
         raise HTTPException(409, "This summary has already been decided")  # approving twice would file it twice
     if body.edited_content:
@@ -144,6 +146,48 @@ def decide(rid: int, body: ApproveIn, request: Request, user=Depends(require("ad
     db.commit()
     audit(db, user, "recommendation_decision", "AdvisorRecommendation", rid, detail, request)
     return {"approval_status": r.approval_status, **({"interaction_id": detail["interaction_id"]} if "interaction_id" in detail else {})}
+
+
+class SendIn(BaseModel):
+    channel: Literal["email", "sms", "whatsapp"] | None = None  # must equal the customer's preference if given
+
+
+@router.get("/advisor/messaging")
+def messaging_info(user=Depends(require("advisor.approve"))):
+    return messaging.provider_info()
+
+
+@router.post("/advisor/recommendations/{rid}/send")
+def send(rid: int, body: SendIn, request: Request, user=Depends(require("advisor.approve")), db: Session = Depends(get_db)):
+    """Deliver an advisor-APPROVED follow-up draft. Gates are re-checked now because consent can change after approval.
+    Default provider is a mock (nothing leaves the machine); the attempt is logged either way."""
+    r = db.get(m.AdvisorRecommendation, rid)
+    if not r:
+        raise HTTPException(404)
+    ensure_customer_access(db, user, r.customer_id)
+    cust = db.get(m.Customer, r.customer_id)
+    try:
+        channel = messaging.check_gates(cust, r, body.channel)
+        provider, status, msg_id = messaging.deliver(cust, channel, "Following up from your advisor", r.content)
+        error = None
+    except messaging.SendBlocked as e:
+        audit(db, user, "message_send_blocked", "AdvisorRecommendation", rid, {"reason": str(e)}, request)
+        raise HTTPException(409, str(e))
+    except messaging.DeliveryFailed as e:
+        provider, status, msg_id, error, channel = messaging._provider_name(), "failed", None, str(e), cust.pref_channel
+    log = m.OutboundMessage(recommendation_id=rid, customer_id=r.customer_id, channel=channel, provider=provider, status=status,
+                            provider_message_id=msg_id, error=error, sent_by=user.id)
+    db.add(log)
+    if status != "failed":
+        r.approval_status = "sent"
+        db.add(m.CustomerInteraction(customer_id=r.customer_id, advisor_id=r.advisor_id, channel=channel,
+                                     summary=f"[{status.upper()} via {provider}] {r.content}"))
+    db.commit()
+    audit(db, user, "message_send_attempt", "AdvisorRecommendation", rid,
+          {"channel": channel, "provider": provider, "status": status}, request)
+    if status == "failed":
+        raise HTTPException(502, error)
+    return {"status": status, "provider": provider, "channel": channel, "outbound_id": log.id}
 
 
 # ------------------------------------------------------------------ knowledge base

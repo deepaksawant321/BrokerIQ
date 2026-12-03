@@ -348,6 +348,26 @@ CREATE TABLE [CampaignTargets] (
 );
 
 
+CREATE TABLE [OutboundMessages] (
+	id INTEGER NOT NULL IDENTITY, 
+	recommendation_id INTEGER NOT NULL, 
+	customer_id INTEGER NOT NULL, 
+	channel VARCHAR(20) NOT NULL, 
+	provider VARCHAR(20) NOT NULL, 
+	status VARCHAR(20) NOT NULL, 
+	provider_message_id VARCHAR(255) NULL, 
+	error VARCHAR(255) NULL, 
+	sent_by INTEGER NULL, 
+	created_at DATETIME NOT NULL, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(recommendation_id) REFERENCES [AdvisorRecommendations] (id), 
+	FOREIGN KEY(customer_id) REFERENCES [Customers] (id), 
+	FOREIGN KEY(sent_by) REFERENCES [Users] (id)
+);
+
+CREATE INDEX [ix_OutboundMessages_customer_id] ON [OutboundMessages] (customer_id);
+CREATE INDEX [ix_OutboundMessages_recommendation_id] ON [OutboundMessages] (recommendation_id);
+
 CREATE TABLE [CallAnalysis] (
 	id INTEGER NOT NULL IDENTITY, 
 	call_id INTEGER NOT NULL, 

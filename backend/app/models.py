@@ -277,6 +277,21 @@ class AdvisorRecommendation(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
+class OutboundMessage(Base):
+    """Delivery attempt log for an approved draft. Deliberately holds no message text or address."""
+    __tablename__ = "OutboundMessages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    recommendation_id: Mapped[int] = mapped_column(ForeignKey("AdvisorRecommendations.id"), index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("Customers.id"), index=True)
+    channel: Mapped[str] = mapped_column(String(20))
+    provider: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(20))  # simulated | sent | failed
+    provider_message_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    sent_by: Mapped[int | None] = mapped_column(ForeignKey("Users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
 class CustomerInteraction(Base):
     __tablename__ = "CustomerInteractions"
     id: Mapped[int] = mapped_column(primary_key=True)

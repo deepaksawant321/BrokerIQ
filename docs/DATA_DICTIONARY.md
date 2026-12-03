@@ -306,7 +306,7 @@ Indexes/constraints: index `ix_txn_customer_date` (customer_id, traded_on); chec
 | retention_until | DATE | yes |  |
 | deleted_at | DATETIME | yes |  |
 
-Indexes/constraints: index `ix_Calls_customer_id` (customer_id); index `ix_Calls_advisor_id` (advisor_id)
+Indexes/constraints: index `ix_Calls_advisor_id` (advisor_id); index `ix_Calls_customer_id` (customer_id)
 
 ## CampaignTargets
 
@@ -319,6 +319,23 @@ Indexes/constraints: index `ix_Calls_customer_id` (customer_id); index `ix_Calls
 | is_control | BOOLEAN | no |  |
 | contacted_on | DATE | yes |  |
 | status | VARCHAR(20) | no |  |
+
+## OutboundMessages
+
+| Column | Type | Null | Key / constraint |
+|---|---|---|---|
+| id | INTEGER | no | PK |
+| recommendation_id | INTEGER | no | FK → AdvisorRecommendations.id |
+| customer_id | INTEGER | no | FK → Customers.id |
+| channel | VARCHAR(20) | no |  |
+| provider | VARCHAR(20) | no |  |
+| status | VARCHAR(20) | no |  |
+| provider_message_id | VARCHAR(255) | yes |  |
+| error | VARCHAR(255) | yes |  |
+| sent_by | INTEGER | yes | FK → Users.id |
+| created_at | DATETIME | no |  |
+
+Indexes/constraints: index `ix_OutboundMessages_recommendation_id` (recommendation_id); index `ix_OutboundMessages_customer_id` (customer_id)
 
 ## CallAnalysis
 
