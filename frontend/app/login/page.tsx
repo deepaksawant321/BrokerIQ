@@ -14,7 +14,7 @@ export default function Login() {
     e.preventDefault(); setBusy(true); setErr("");
     try {
       const r = await api<Row>("/auth/login", { body: { email, password } });
-      session.set(r.access_token, r.user); router.replace("/");
+      session.set(r.user); router.replace("/");
     } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   }
   return (

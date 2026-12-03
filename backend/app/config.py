@@ -20,7 +20,11 @@ class Settings(BaseSettings):
     # mssql+pyodbc://user:pass@host/BrokerIQ?driver=ODBC+Driver+18+for+SQL+Server
     database_url: str = f"sqlite:///{(ROOT / 'brokeriq_dev.db').as_posix()}"
     jwt_secret: str = ""  # REQUIRED in non-dev; a random dev secret is generated if empty
-    jwt_minutes: int = 60
+    jwt_minutes: int = 60  # lifetime of the access token returned in the login body (API clients)
+    session_minutes: int = 15  # lifetime of the httpOnly access cookie; the refresh cookie renews it
+    refresh_days: int = 7  # absolute lifetime of a refresh-token family step; each use rotates it
+    login_ip_limit: int = 20  # failed logins per IP per window before HTTP 429
+    login_ip_window_minutes: int = 10
     environment: str = "dev"
 
     # Generative AI + speech. Empty key => deterministic MOCK mode (clearly labelled in outputs).

@@ -424,3 +424,17 @@ class Job(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     __table_args__ = (Index("ix_jobs_pick", "status", "run_after"),)
+
+
+class RefreshToken(Base):
+    """Rotating refresh tokens for cookie sessions. Only a SHA-256 hash is stored. Reusing a rotated (revoked) token
+    revokes the whole family: it means the token was stolen or replayed."""
+    __tablename__ = "RefreshTokens"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("Users.id"), index=True)
+    family: Mapped[str] = mapped_column(String(36), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    replaced_by: Mapped[int | None] = mapped_column(nullable=True)

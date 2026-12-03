@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ReactNode, useEffect, useState } from "react";
-import { api, Row, session, User } from "@/lib/api";
+import { api, logout, Row, session, User } from "@/lib/api";
 
 const NAV: { href: string; label: string; perm: string; group: string }[] = [
   { href: "/", label: "Executive Dashboard", perm: "dashboard.view", group: "Overview" },
@@ -32,7 +32,7 @@ export default function Shell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const u = session.user;
-    if (!u || !session.token) { router.replace("/login"); return; }
+    if (!u) { router.replace("/login"); return; }
     setUser(u);
     api<Row[]>("/notifications").then(setNotes).catch(() => {});
   }, [router]);
@@ -81,7 +81,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                   </Link>))}
               </div>)}
             <div className="text-right"><div className="text-sm font-medium leading-tight text-navy-900">{user.full_name}</div><div className="text-[11px] text-slate-500">{user.role}</div></div>
-            <button className="text-xs text-teal-600 hover:underline" onClick={() => { session.clear(); router.replace("/login"); }}>Sign out</button>
+            <button className="text-xs text-teal-600 hover:underline" onClick={async () => { await logout(); router.replace("/login"); }}>Sign out</button>
           </div>}
         </header>
         <main className="mx-auto max-w-[1400px] p-4 lg:p-6">{children}</main>

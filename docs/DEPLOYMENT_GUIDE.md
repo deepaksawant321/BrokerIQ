@@ -9,7 +9,7 @@ cd ..\frontend ; npm install ; npm run dev                     # UI on http://lo
 ```
 Note: in dev the JWT secret is random per process, so restarting the API signs everyone out.
 ## SQL Server (validated on SQL Server 2025 Express / LocalDB)
-One command re-runs the whole validation (creates a throwaway DB, applies scripts, runs 74 tests, checks views):
+One command re-runs the whole validation (creates a throwaway DB, applies scripts, runs 81 tests, checks views):
 ```powershell
 powershell -File scripts/validate_mssql.ps1
 ```
@@ -29,6 +29,8 @@ Schedule `python scripts/drift_check.py` (daily/weekly) with cron or Windows Tas
 `python scripts/evaluate_calls.py <labels.jsonl> [--db] [--json report.json]` (label format in `ai-services/call_monitoring/evaluation.py`). Use calls labelled by Compliance reviewers; the output says when the sample is too small to quote.
 ## Background processing
 Default is synchronous. For async call analysis set `CALL_PROCESSING=async` and run a worker: either `JOB_WORKER=embedded` (a thread inside the API process; simplest) or one or more separate `python scripts/worker.py` processes with the same `DATABASE_URL` and `FIELD_ENCRYPTION_KEY`. Failed jobs retry 3 times with back-off, then the call is marked `failed`; `GET /api/jobs/{id}` shows state. Monitor the `Jobs` table for `failed` and long-`queued` rows.
+## Browser sessions (cookie auth)
+The UI signs in with httpOnly cookies, so page scripts cannot read the token: `biq_session` (access JWT, 15 min, `SESSION_MINUTES`), `biq_refresh` (rotating opaque token, 7 days, `REFRESH_DAYS`, sent only to `/api/auth`, stored server-side as a SHA-256 hash) and `biq_csrf` (readable; writes must echo it in `X-CSRF-Token`). Reusing a rotated refresh token revokes that whole login (theft/replay signal, audited). Logins are throttled per IP (`LOGIN_IP_LIMIT` failures / `LOGIN_IP_WINDOW_MINUTES`, then 429) on top of the 5-strikes account lock. API clients can still use the Bearer token from the login response. Cookies use `SameSite=Lax`; this works across ports on the same host (localhost dev) and across subdomains of one site, but a UI on an unrelated domain would need a proxy. Add the real UI origin to the CORS list in `main.py`.
 ## Encryption at rest
 * Set `FIELD_ENCRYPTION_KEY` (Fernet; comma-separated for rotation). Non-dev environments refuse to start without it. In dev a key file `.dev_field_key` (git-ignored) is created automatically.
 * Existing plaintext data: `python scripts/encrypt_data.py verify` (report) → `migrate` (encrypt rows + recordings in place) → `verify` (must say OK). Back up first.
@@ -38,4 +40,4 @@ Default is synchronous. For async call analysis set `CALL_PROCESSING=async` and 
 * Also enable SQL Server TDE and disk encryption (defence in depth; this layer protects against DB/backup/file-share exposure, not a compromised app server).
 
 ## Production checklist
-TLS termination · secrets in a vault (incl. `FIELD_ENCRYPTION_KEY`) · httpOnly-cookie auth (SEC-2) · TDE on SQL Server · backups · log shipping · retention job · remove `create_all` in favour of migrations · restrict CORS to the real origin.
+TLS termination · secrets in a vault (incl. `FIELD_ENCRYPTION_KEY`) · set `ENVIRONMENT=prod` so cookies are `Secure` · serve UI and API from the same site (e.g. one domain behind a reverse proxy) and run uvicorn with `--proxy-headers` so the per-IP login throttle sees real client IPs · TDE on SQL Server · backups · log shipping · retention job · remove `create_all` in favour of migrations · restrict CORS to the real origin.

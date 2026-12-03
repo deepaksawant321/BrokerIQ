@@ -30,6 +30,7 @@ def client():
 def login(client, email):
     r = client.post("/api/auth/login", json={"email": email, "password": PW})
     assert r.status_code == 200, r.text
+    client.cookies.clear()  # login also sets session cookies; tests authenticate per request with the Bearer header only
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
 

@@ -24,7 +24,9 @@ Interactive docs: run the API and open `/docs` (Swagger) or `/openapi.json`. Aut
 | POST | `/api/alerts/{aid}/review` | Review |
 | GET | `/api/audit-logs` | Audit Logs |
 | POST | `/api/auth/login` | Login |
+| POST | `/api/auth/logout` | Logout |
 | GET | `/api/auth/me` | Me |
+| POST | `/api/auth/refresh` | Refresh |
 | GET | `/api/calls` | Calls |
 | POST | `/api/calls/upload` | Upload Call |
 | GET | `/api/calls/{call_id}` | Call Detail |

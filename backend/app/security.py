@@ -44,8 +44,8 @@ def verify_password(pw: str, stored: str) -> bool:
     return hmac.compare_digest(dk.hex(), dk_hex)
 
 
-def create_token(user_id: int, role: str) -> str:
-    exp = datetime.utcnow() + timedelta(minutes=_s.jwt_minutes)
+def create_token(user_id: int, role: str, minutes: int | None = None) -> str:
+    exp = datetime.utcnow() + timedelta(minutes=minutes or _s.jwt_minutes)
     return jwt.encode({"sub": str(user_id), "role": role, "exp": exp}, _SECRET, algorithm="HS256")
 
 
@@ -79,3 +79,13 @@ def mask_phone(p: str) -> str:
 
 def mask_name(n: str) -> str:
     return " ".join(w[:1] + "***" for w in n.split())
+
+
+def new_opaque_token() -> tuple[str, str]:
+    """(raw value for the cookie, sha256 hex stored server-side)."""
+    raw = secrets.token_urlsafe(48)
+    return raw, hashlib.sha256(raw.encode()).hexdigest()
+
+
+def hash_opaque(raw: str) -> str:
+    return hashlib.sha256(raw.encode()).hexdigest()

@@ -41,7 +41,7 @@ async def lifespan(_app):
 app = FastAPI(title="BrokerIQ API", version="0.1.0", lifespan=lifespan,
               description="Unified API for Dormant Customer Activation, AI Call Monitoring and the AI Advisor Assistant.")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000"], allow_methods=["*"], allow_headers=["*"],
-                   allow_credentials=False)
+                   allow_credentials=True)  # httpOnly cookie auth; origin list above is explicit (never "*")
 
 
 @app.middleware("http")

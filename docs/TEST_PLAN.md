@@ -13,8 +13,9 @@ Automated: pytest (API integration via FastAPI TestClient on an isolated SQLite 
 | `tests/test_drift.py` (PSI ~0 for same distribution and large for a shift, constant/empty inputs, realised AUC refuses small/one-class samples, retrain verdict rules, endpoint stores a report and never retrains, no reference blob in `/ai/models`, CLI exit code) | 6 passed |
 | `tests/test_jobs.py` (async upload returns 202 and nothing is analysed until the worker runs, consent refused up front, job visibility follows call visibility, retry with back-off then permanent failure, permanent errors never retry, one claim per job + stale-lock recovery, retried call job is idempotent, `scripts/worker.py --once` drains the queue) | 8 passed |
 | `tests/test_secret_source.py` (file/value/command sources, failures fail closed and never leak output, ambiguity refused, malformed Fernet key refused without echo, key rotation via a secret file, JWT secret sources and the production minimum) | 7 passed |
-| **Total** | **74 passed, 0 failed** (~20 s) |
-| **Same 74 tests on SQL Server 2025 (LocalDB)** via `scripts/validate_mssql.ps1` | **74 passed** (after fixing 3 SQL Server-only defects, see tracker) |
+| `tests/test_cookie_auth.py` (httpOnly/SameSite/path attributes, CSRF on cookie writes but not on Bearer clients, bad header never rescued by a cookie, refresh rotation + replay revokes the family, expiry and logout revoke server-side, only hashes stored, per-IP throttle) | 7 passed |
+| **Total** | **81 passed, 0 failed** (~20 s) |
+| **Same 81 tests on SQL Server 2025 (LocalDB)** via `scripts/validate_mssql.ps1` | **81 passed** (after fixing 3 SQL Server-only defects, see tracker) |
 | Reporting views vs source tables (SQL Server) | ✅ row counts and sums reconcile; no PII columns |
 | Frontend `npm run build` | ✅ compiled, TypeScript clean, 21 routes |
 | Manual browser | ✅ login → dashboard (real data + badges); ✅ Customer 360 (PII masked for Business Head); ✅ alerts page (all required fields) |

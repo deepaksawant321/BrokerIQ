@@ -335,6 +335,23 @@ CREATE TABLE [Notifications] (
 );
 
 
+CREATE TABLE [RefreshTokens] (
+	id INTEGER NOT NULL IDENTITY, 
+	user_id INTEGER NOT NULL, 
+	family VARCHAR(36) NOT NULL, 
+	token_hash VARCHAR(64) NOT NULL, 
+	created_at DATETIME NOT NULL, 
+	expires_at DATETIME NOT NULL, 
+	revoked_at DATETIME NULL, 
+	replaced_by INTEGER NULL, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(user_id) REFERENCES [Users] (id), 
+	UNIQUE (token_hash)
+);
+
+CREATE INDEX [ix_RefreshTokens_family] ON [RefreshTokens] (family);
+CREATE INDEX [ix_RefreshTokens_user_id] ON [RefreshTokens] (user_id);
+
 CREATE TABLE [Transactions] (
 	id INTEGER NOT NULL IDENTITY, 
 	customer_id INTEGER NOT NULL, 

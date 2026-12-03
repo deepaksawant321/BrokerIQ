@@ -137,7 +137,7 @@ Indexes/constraints: index `ix_seg_customer_current` (customer_id, is_current)
 | payload | JSON | no |  |
 | handled | BOOLEAN | no |  |
 
-Indexes/constraints: index `ix_DomainEvents_at` (at); index `ix_DomainEvents_name` (name)
+Indexes/constraints: index `ix_DomainEvents_name` (name); index `ix_DomainEvents_at` (at)
 
 ## RelationshipManagers
 
@@ -314,6 +314,21 @@ Indexes/constraints: index `ix_jobs_pick` (status, run_after)
 | link | VARCHAR(200) | yes |  |
 | created_at | DATETIME | no |  |
 | is_read | BOOLEAN | no |  |
+
+## RefreshTokens
+
+| Column | Type | Null | Key / constraint |
+|---|---|---|---|
+| id | INTEGER | no | PK |
+| user_id | INTEGER | no | FK → Users.id |
+| family | VARCHAR(36) | no |  |
+| token_hash | VARCHAR(64) | no | UNIQUE |
+| created_at | DATETIME | no |  |
+| expires_at | DATETIME | no |  |
+| revoked_at | DATETIME | yes |  |
+| replaced_by | INTEGER | yes |  |
+
+Indexes/constraints: index `ix_RefreshTokens_family` (family); index `ix_RefreshTokens_user_id` (user_id)
 
 ## Transactions
 

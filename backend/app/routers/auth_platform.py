@@ -1,14 +1,17 @@
+import secrets
+import uuid
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from .. import models as m
-from ..core import ALL_ROLES, PERMISSIONS, audit, current_user, require
+from ..config import get_settings
+from ..core import ALL_ROLES, CSRF_COOKIE, PERMISSIONS, REFRESH_COOKIE, SESSION_COOKIE, audit, current_user, require
 from ..db import get_db
-from ..security import create_token, hash_password, mask_email, verify_password
+from ..security import create_token, hash_opaque, hash_password, mask_email, new_opaque_token, verify_password
 
 router = APIRouter()
 
@@ -18,8 +21,42 @@ class LoginIn(BaseModel):
     password: str
 
 
+def _set_cookies(response: Response, user: m.User, refresh_raw: str, csrf: str | None = None) -> None:
+    st = get_settings()
+    secure = st.environment != "dev"  # browsers only accept Secure cookies over https (localhost is exempt, but keep dev simple)
+    csrf = csrf or secrets.token_urlsafe(32)
+    response.set_cookie(SESSION_COOKIE, create_token(user.id, user.role.name, st.session_minutes), httponly=True, secure=secure,
+                        samesite="lax", max_age=st.session_minutes * 60, path="/")
+    response.set_cookie(REFRESH_COOKIE, refresh_raw, httponly=True, secure=secure, samesite="lax",
+                        max_age=st.refresh_days * 86400, path="/api/auth")  # sent only to the auth endpoints
+    response.set_cookie(CSRF_COOKIE, csrf, httponly=False, secure=secure, samesite="lax",  # JS must read this one
+                        max_age=st.refresh_days * 86400, path="/")
+
+
+def _issue_refresh(db: Session, user: m.User, family: str | None = None) -> tuple[str, m.RefreshToken]:
+    raw, digest = new_opaque_token()
+    row = m.RefreshToken(user_id=user.id, family=family or str(uuid.uuid4()), token_hash=digest,
+                         expires_at=datetime.utcnow() + timedelta(days=get_settings().refresh_days))
+    db.add(row)
+    db.flush()
+    return raw, row
+
+
+def _clear_cookies(response: Response) -> None:
+    for name, path in ((SESSION_COOKIE, "/"), (REFRESH_COOKIE, "/api/auth"), (CSRF_COOKIE, "/")):
+        response.delete_cookie(name, path=path)
+
+
 @router.post("/auth/login")
-def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
+def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    st = get_settings()
+    ip = request.client.host if request.client else None
+    if ip:  # per-IP throttle on top of the per-account lockout: stops one source from spraying many accounts
+        since = datetime.utcnow() - timedelta(minutes=st.login_ip_window_minutes)
+        recent = db.query(m.AuditLog).filter(m.AuditLog.action == "login_failed", m.AuditLog.ip == ip, m.AuditLog.at >= since).count()
+        if recent >= st.login_ip_limit:
+            raise HTTPException(429, "Too many failed sign-ins from this address; try again later",
+                                headers={"Retry-After": str(st.login_ip_window_minutes * 60)})
     u = db.query(m.User).filter_by(email=body.email.lower().strip()).first()
     if u and u.locked_until and u.locked_until > datetime.utcnow():
         raise HTTPException(423, "Account temporarily locked after repeated failures")
@@ -33,9 +70,55 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
         audit(db, u, "login_failed", "User", u.id if u else None, {"email": mask_email(body.email)}, request)
         raise HTTPException(401, "Invalid credentials")
     u.failed_logins = 0
+    refresh_raw, _ = _issue_refresh(db, u)
     db.commit()
     audit(db, u, "login", "User", u.id, request=request)
+    _set_cookies(response, u, refresh_raw)
+    # access_token in the body is for non-browser API clients; the browser UI ignores it and uses the httpOnly cookie.
     return {"access_token": create_token(u.id, u.role.name), "token_type": "bearer", "user": me_payload(u)}
+
+
+@router.post("/auth/refresh")
+def refresh(request: Request, response: Response, db: Session = Depends(get_db)):
+    """Rotate the refresh token and issue a fresh session cookie. Cookie-authenticated, so CSRF-protected."""
+    raw = request.cookies.get(REFRESH_COOKIE)
+    sent, jar = request.headers.get("X-CSRF-Token", ""), request.cookies.get(CSRF_COOKIE, "")
+    if not raw:
+        raise HTTPException(401, "No refresh token")
+    if not sent or not jar or not secrets.compare_digest(sent, jar):
+        raise HTTPException(403, "Missing or invalid CSRF token")
+    row = db.query(m.RefreshToken).filter_by(token_hash=hash_opaque(raw)).first()
+    if not row:
+        _clear_cookies(response)
+        raise HTTPException(401, "Invalid refresh token")
+    now = datetime.utcnow()
+    if row.revoked_at:  # a rotated token came back: replay or theft -> kill every token from that login
+        db.query(m.RefreshToken).filter_by(family=row.family, revoked_at=None).update({"revoked_at": now})
+        db.commit()
+        audit(db, db.get(m.User, row.user_id), "refresh_reuse_detected", "User", row.user_id, {"family": row.family[:8]}, request)
+        _clear_cookies(response)
+        raise HTTPException(401, "Refresh token was already used; please sign in again")
+    user = db.get(m.User, row.user_id)
+    if row.expires_at < now or not user or not user.is_active:
+        _clear_cookies(response)
+        raise HTTPException(401, "Session expired; please sign in again")
+    new_raw, new_row = _issue_refresh(db, user, row.family)
+    row.revoked_at, row.replaced_by = now, new_row.id
+    db.commit()
+    _set_cookies(response, user, new_raw, jar)  # CSRF value is stable for the session
+    return me_payload(user)
+
+
+@router.post("/auth/logout")
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    raw = request.cookies.get(REFRESH_COOKIE)
+    row = db.query(m.RefreshToken).filter_by(token_hash=hash_opaque(raw)).first() if raw else None
+    if row:
+        db.query(m.RefreshToken).filter_by(family=row.family, revoked_at=None).update({"revoked_at": datetime.utcnow()})
+        db.commit()
+        audit(db, db.get(m.User, row.user_id), "logout", "User", row.user_id, request=request)
+    _clear_cookies(response)
+    return {"ok": True}
 
 
 def me_payload(u: m.User) -> dict:

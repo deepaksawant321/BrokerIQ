@@ -1,4 +1,5 @@
 """Shared services: RBAC, auth dependency, audit trail, event bus, notifications, AI usage logging."""
+import hmac
 from collections import defaultdict
 from typing import Callable
 
@@ -43,13 +44,26 @@ PERMISSIONS: dict[str, set[str]] = {
 _bearer = HTTPBearer(auto_error=False)
 
 
-def current_user(
-    cred: HTTPAuthorizationCredentials | None = Depends(_bearer), db: Session = Depends(get_db)
-) -> m.User:
-    if not cred:
+SESSION_COOKIE, REFRESH_COOKIE, CSRF_COOKIE = "biq_session", "biq_refresh", "biq_csrf"
+_SAFE = {"GET", "HEAD", "OPTIONS"}
+
+
+def current_user(request: Request, cred: HTTPAuthorizationCredentials | None = Depends(_bearer),
+                 db: Session = Depends(get_db)) -> m.User:
+    """Bearer header (API clients) or the httpOnly session cookie (browser). A header always wins - an invalid header
+    is never rescued by a cookie. Cookie-authenticated writes also need the double-submit CSRF header."""
+    if cred:
+        token = cred.credentials
+    else:
+        token = request.cookies.get(SESSION_COOKIE)
+        if token and request.method not in _SAFE:
+            sent, jar = request.headers.get("X-CSRF-Token", ""), request.cookies.get(CSRF_COOKIE, "")
+            if not sent or not jar or not hmac.compare_digest(sent, jar):
+                raise HTTPException(403, "Missing or invalid CSRF token")
+    if not token:
         raise HTTPException(401, "Not authenticated")
     try:
-        payload = decode_token(cred.credentials)
+        payload = decode_token(token)
     except Exception:
         raise HTTPException(401, "Invalid or expired token")
     user = db.get(m.User, int(payload["sub"]))
