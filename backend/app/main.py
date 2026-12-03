@@ -55,7 +55,13 @@ async def access_log(request: Request, call_next):
     return resp
 
 
-Base.metadata.create_all(engine)  # dev convenience; production uses database/migrations SQL
+if get_settings().environment == "dev":
+    Base.metadata.create_all(engine)  # dev convenience only; every other environment applies Alembic migrations
+else:
+    from sqlalchemy import inspect as _inspect
+    if "alembic_version" not in _inspect(engine).get_table_names():
+        raise RuntimeError("Database has no migration history. Run `alembic upgrade head` (new database) or "
+                           "`alembic stamp head` (existing database already at the current schema) before starting.")
 for r in (auth_platform.router, activation.router, calls.router, advisor.router, dashboard.router):
     app.include_router(r, prefix="/api")
 

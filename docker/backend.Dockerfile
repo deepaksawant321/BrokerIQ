@@ -6,12 +6,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl gnupg unix
 WORKDIR /app
 COPY backend/requirements.txt backend/requirements.txt
 RUN pip install --no-cache-dir -r backend/requirements.txt
+COPY alembic.ini alembic.ini
 COPY backend backend
 COPY ai-services ai-services
 COPY ml-engine ml-engine
 COPY data-engineering data-engineering
-WORKDIR /app/backend
 RUN useradd -m app && chown -R app /app
 USER app
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Apply schema migrations, then start the API (alembic.ini and backend/ are resolved from /app).
+CMD ["sh", "-c", "alembic -c alembic.ini upgrade head && uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000"]

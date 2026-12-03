@@ -20,5 +20,5 @@ services:
     environment: { NEXT_PUBLIC_API_URL: http://localhost:8000/api }
     depends_on: [backend]
     ports: ["3000:3000"]
-  # redis + celery worker: reserved for async call processing (currently synchronous) - see tracker item INF-2
+  # Async call analysis needs no broker: set CALL_PROCESSING=async and JOB_WORKER=embedded in .env (see docs/DEPLOYMENT_GUIDE.md).
 volumes: { mssql_data: {}, recordings: {} }

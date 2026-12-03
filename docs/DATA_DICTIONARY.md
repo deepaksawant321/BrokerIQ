@@ -328,7 +328,7 @@ Indexes/constraints: index `ix_jobs_pick` (status, run_after)
 | revoked_at | DATETIME | yes |  |
 | replaced_by | INTEGER | yes |  |
 
-Indexes/constraints: index `ix_RefreshTokens_family` (family); index `ix_RefreshTokens_user_id` (user_id)
+Indexes/constraints: index `ix_RefreshTokens_user_id` (user_id); index `ix_RefreshTokens_family` (family)
 
 ## Transactions
 

@@ -9,12 +9,12 @@ cd ..\frontend ; npm install ; npm run dev                     # UI on http://lo
 ```
 Note: in dev the JWT secret is random per process, so restarting the API signs everyone out.
 ## SQL Server (validated on SQL Server 2025 Express / LocalDB)
-One command re-runs the whole validation (creates a throwaway DB, applies scripts, runs 81 tests, checks views):
+One command re-runs the whole validation (creates a throwaway DB, applies scripts, runs 86 tests, checks views):
 ```powershell
 powershell -File scripts/validate_mssql.ps1
 ```
 Manual steps:
-1. Create DB `BrokerIQ`; run `database/migrations/001_initial_schema.sql`, then `database/views/002_reporting_star_schema.sql`.
+1. Create an empty DB `BrokerIQ`, then from the repo root with `DATABASE_URL` set: `alembic upgrade head` (schema; Alembic is the migration path), then run `database/views/002_reporting_star_schema.sql` (reporting views). The generated `database/migrations/001_initial_schema.sql` is the same schema as plain T-SQL for DBAs who prefer to review/apply it by hand - then run `alembic stamp head`. A database that already matches the models (e.g. built by dev `create_all`) only needs `alembic stamp head`. Change the schema with `alembic revision --autogenerate -m "..."`, review the file, then `alembic upgrade head`; never edit `0001_baseline.py`. Non-dev environments refuse to start on a database without migration history; the Docker image runs `alembic upgrade head` before starting the API. Verified on SQL Server 2025 LocalDB: a fresh `upgrade head` matches the models exactly (no diff).
 2. `.env`: `DATABASE_URL=mssql+pyodbc://…?driver=ODBC+Driver+18+for+SQL+Server`, `JWT_SECRET=<random 48+ chars>`, `ENVIRONMENT=prod`.
 3. Seed demo data only in non-production.
 ## Live AI (opt-in)
@@ -40,4 +40,4 @@ The UI signs in with httpOnly cookies, so page scripts cannot read the token: `b
 * Also enable SQL Server TDE and disk encryption (defence in depth; this layer protects against DB/backup/file-share exposure, not a compromised app server).
 
 ## Production checklist
-TLS termination · secrets in a vault (incl. `FIELD_ENCRYPTION_KEY`) · set `ENVIRONMENT=prod` so cookies are `Secure` · serve UI and API from the same site (e.g. one domain behind a reverse proxy) and run uvicorn with `--proxy-headers` so the per-IP login throttle sees real client IPs · TDE on SQL Server · backups · log shipping · retention job · remove `create_all` in favour of migrations · restrict CORS to the real origin.
+TLS termination · secrets in a vault (incl. `FIELD_ENCRYPTION_KEY`) · set `ENVIRONMENT=prod` so cookies are `Secure` · serve UI and API from the same site (e.g. one domain behind a reverse proxy) and run uvicorn with `--proxy-headers` so the per-IP login throttle sees real client IPs · TDE on SQL Server · backups · log shipping · retention job · (`create_all` is already dev-only; apply `alembic upgrade head` as a deploy step) · restrict CORS to the real origin.
