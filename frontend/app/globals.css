@@ -14,6 +14,7 @@
 
 body { background: #f4f6fa; color: #0f1b2d; font-family: var(--font-sans); }
 .num { font-variant-numeric: tabular-nums; }
-table.grid th { position: sticky; top: 0; background: #eef2f7; text-align: left; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: #4a5a70; padding: 8px 12px; white-space: nowrap; }
-table.grid td { padding: 8px 12px; border-top: 1px solid #e6ebf2; font-size: 13px; }
-table.grid tbody tr:hover { background: #f7fafc; }
+table.data-table { border-collapse: collapse; width: 100%; }
+table.data-table th { position: sticky; top: 0; background: #eef2f7; text-align: left; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: #4a5a70; padding: 8px 12px; white-space: nowrap; }
+table.data-table td { padding: 8px 12px; border-top: 1px solid #e6ebf2; font-size: 13px; }
+table.data-table tbody tr:hover { background: #f7fafc; }

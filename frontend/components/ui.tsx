@@ -69,7 +69,7 @@ export function DataTable({ cols, rows, onRow, max = "28rem" }: { cols: Col[]; r
   if (!rows.length) return <State empty />;
   return (
     <div className="overflow-auto rounded-lg border border-slate-200" style={{ maxHeight: max }}>
-      <table className="grid w-full">
+      <table className="data-table w-full">
         <thead><tr>{cols.map(c => <th key={c.key} className={c.align === "right" ? "text-right" : ""}>{c.label}</th>)}</tr></thead>
         <tbody>{rows.map((r, i) => (
           <tr key={r.id ?? i} onClick={onRow ? () => onRow(r) : undefined} className={onRow ? "cursor-pointer" : ""}>
